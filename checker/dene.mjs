@@ -2,6 +2,7 @@
 //   node checker/dene.mjs [--magaza] <link> [<link> ...]
 // GitHub'da "Deneme" iş akışı .github/deneme.txt içindeki linkleri bununla okur.
 import { createBrowser } from './browser.mjs';
+import { CATALOG_SITES, countLinks, readCatalog } from './catalog.mjs';
 import { readCategory } from './category.mjs';
 import { adapterFor, checkProduct } from './sites/index.mjs';
 
@@ -17,6 +18,16 @@ async function describeCategory(url) {
   return [
     `[${d.site}] ${d.title}: ${d.total} ürün, ${d.items.length} satır, açıklanmış indirim ${count('futurePrice')}, eski fiyat ${count('oldPrice')}, resim ${count('image')}, başlangıç ${d.saleAt ?? '-'}`,
     ...top,
+  ];
+}
+
+// Mağazanın ana sayfa linki: kategori ağacı
+const catalogSite = (url) => Object.keys(CATALOG_SITES).find((site) => CATALOG_SITES[site] === url);
+async function describeCatalog(url) {
+  const d = await readCatalog(catalogSite(url), { browser });
+  return [
+    `[${d.site}] kategori ağacı: ${countLinks(d.tree)} kategori, ${(JSON.stringify(d).length / 1024).toFixed(0)} KB`,
+    ...d.tree.slice(0, 6).map((c) => `${c.n}: ${(c.c ?? []).slice(0, 8).map((x) => `${x.n}${x.c ? `(${x.c.length})` : ''}`).join(', ')}`),
   ];
 }
 
@@ -37,7 +48,7 @@ for (const url of args.filter((a) => !a.startsWith('--'))) {
   const started = Date.now();
   let lines;
   try {
-    lines = await (isCategory(url) ? describeCategory(url) : describeProduct(url));
+    lines = await (catalogSite(url) ? describeCatalog(url) : isCategory(url) ? describeCategory(url) : describeProduct(url));
   } catch (e) {
     failed = true;
     lines = [`HATA: ${String(e.message).split('\n')[0]}`, url];

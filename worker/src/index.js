@@ -103,6 +103,8 @@ async function handle(request, env, ctx) {
     await requireToken(request, env);
     if (route === 'GET /api/checker/jobs') return checkerJobs(env, url.searchParams.get('all') === '1');
     if (route === 'POST /api/checker/results') return checkerResults(request, env);
+    const catalog = request.method === 'POST' && url.pathname.match(/^\/api\/checker\/catalogs\/([^/]+)$/);
+    if (catalog) return saveCatalog(request, env, decodeURIComponent(catalog[1]));
     const category = request.method === 'POST' && url.pathname.match(/^\/api\/checker\/categories\/(\d+)$/);
     if (category) return saveCategory(request, env, Number(category[1]), url.searchParams);
     throw new HttpError(404, 'Bulunamadı');
@@ -121,6 +123,8 @@ async function handle(request, env, ctx) {
   if (route === 'POST /api/push/test') return testPush(request, env, url.origin);
   if (route === 'GET /api/categories') return listCategories(env);
   if (route === 'POST /api/categories') return requestCategory(request, env, ctx);
+  const catalog = request.method === 'GET' && url.pathname.match(/^\/api\/catalogs\/([^/]+)$/);
+  if (catalog) return getCatalog(env, decodeURIComponent(catalog[1]));
   const cat = url.pathname.match(/^\/api\/categories\/(\d+)$/);
   if (cat && request.method === 'GET') return getCategory(env, Number(cat[1]));
   if (cat && request.method === 'DELETE') return deleteCategory(env, Number(cat[1]));
@@ -428,15 +432,18 @@ export function isCategoryUrl(url) {
 
 async function listCategories(env) {
   const { results } = await env.DB.prepare(
-    'SELECT id, url, site, title, count, pending, error, requested_at, checked_at FROM categories ORDER BY requested_at DESC',
+    'SELECT id, url, site, COALESCE(label, title) AS title, count, pending, error, requested_at, checked_at FROM categories ORDER BY requested_at DESC',
   ).all();
   return json({ categories: results });
 }
 
 async function requestCategory(request, env, ctx) {
-  const { url: raw } = await readJson(request);
+  const { url: raw, label: rawLabel } = await readJson(request);
+  const label = rawLabel ? text(rawLabel, 'Kategori adı', 1, 160) : null;
   const u = new URL(normalizeUrl(raw));
-  u.search = ''; // filtre ve sayfa bilgisi kategoriyi değiştirmiyor
+  // Filtre ve sayfa bilgisi kategoriyi değiştirmiyor; Zara'da v1 aynı adresteki kategorileri ayırıyor
+  const v1 = siteName(u.toString()) === 'Zara' && u.searchParams.get('v1');
+  u.search = /^\d+$/.test(v1 || '') ? `?v1=${v1}` : '';
   const url = u.toString();
   const site = siteName(url);
   if (!CATEGORY_SITES.has(site)) {
@@ -448,14 +455,14 @@ async function requestCategory(request, env, ctx) {
   const existing = await env.DB.prepare('SELECT id, pending, error, checked_at FROM categories WHERE url = ?').bind(url).first();
   const fresh = existing && !existing.pending && !existing.error && now - existing.checked_at < CATEGORY_FRESH_MS;
   if (existing?.pending || fresh) {
-    await env.DB.prepare('UPDATE categories SET requested_at = ? WHERE id = ?').bind(now, existing.id).run();
+    await env.DB.prepare('UPDATE categories SET requested_at = ?, label = COALESCE(?, label) WHERE id = ?').bind(now, label, existing.id).run();
     return json({ ok: true, id: existing.id, pending: !!existing.pending });
   }
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO categories (url, site, requested_at) VALUES (?, ?, ?)
-       ON CONFLICT(url) DO UPDATE SET pending = 1, error = NULL, requested_at = excluded.requested_at`,
-    ).bind(url, site, now),
+      `INSERT INTO categories (url, site, label, requested_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET pending = 1, error = NULL, label = COALESCE(excluded.label, label), requested_at = excluded.requested_at`,
+    ).bind(url, site, label, now),
     env.DB.prepare('DELETE FROM categories WHERE requested_at < ?').bind(now - CATEGORY_KEEP_MS),
     env.DB.prepare('DELETE FROM categories WHERE id NOT IN (SELECT id FROM categories ORDER BY requested_at DESC LIMIT ?)').bind(MAX_CATEGORIES),
   ]);
@@ -486,6 +493,29 @@ async function saveCategory(request, env, id, params) {
     .bind((params.get('title') ?? '').slice(0, 120), Number(params.get('count')) || 0, await request.text(), Date.now(), id)
     .run();
   return json({ ok: true });
+}
+
+// Mağazaların kategori ağaçları: günde bir yenilenir, okunamazsa saatte bir tekrar denenir
+const CATALOG_STALE = 'checked_at < ? AND tried_at < ?';
+const catalogLimits = (now) => [now - 20 * 3600_000, now - 3600_000];
+
+async function getCatalog(env, site) {
+  const data = await env.DB.prepare('SELECT data FROM catalogs WHERE site = ?').bind(site).first('data');
+  if (!data) throw new HttpError(404, 'Bu mağazanın kategorileri henüz alınmadı. Birazdan tekrar dene ya da kategori linkini yapıştır.');
+  return new Response(data, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, max-age=600' } });
+}
+
+async function saveCatalog(request, env, site) {
+  await env.DB.prepare('UPDATE catalogs SET data = ?, checked_at = ? WHERE site = ?').bind(await request.text(), Date.now(), site).run();
+  return json({ ok: true });
+}
+
+async function takeStaleCatalogs(env) {
+  const now = Date.now();
+  const { results } = await env.DB.prepare(`UPDATE catalogs SET tried_at = ? WHERE ${CATALOG_STALE} RETURNING site`)
+    .bind(now, ...catalogLimits(now))
+    .all();
+  return results.map((r) => r.site);
 }
 
 // ---------- Telefon/bilgisayar bildirimleri (Web Push) ----------
@@ -605,7 +635,8 @@ async function checkerJobs(env, all) {
       ).results
     : (await dueQuery(env).all()).results;
   const { results: categories } = await env.DB.prepare('SELECT id, url FROM categories WHERE pending = 1 ORDER BY requested_at').all();
-  if (!products.length) return json({ jobs: [], categories });
+  const catalogs = await takeStaleCatalogs(env);
+  if (!products.length) return json({ jobs: [], categories, catalogs });
 
   const ids = JSON.stringify(products.map((p) => p.id));
   const [{ results: watches }, { results: history }, { results: subs }] = await Promise.all([
@@ -654,7 +685,7 @@ async function checkerJobs(env, all) {
       })),
     };
   });
-  return json({ jobs, categories, vapidPublicKey: env.VAPID_PUBLIC_KEY || null });
+  return json({ jobs, categories, catalogs, vapidPublicKey: env.VAPID_PUBLIC_KEY || null });
 }
 
 async function checkerResults(request, env) {
@@ -756,11 +787,12 @@ async function dispatchIfDue(env) {
   await env.DB.prepare("UPDATE categories SET pending = 0, error = 'Liste hazırlanamadı, tekrar dene' WHERE pending = 1 AND requested_at < ?")
     .bind(Date.now() - 30 * 60_000)
     .run();
-  const [due, pending] = await Promise.all([
+  const [due, pending, stale] = await Promise.all([
     dueQuery(env).all(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM categories WHERE pending = 1').first('n'),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM catalogs WHERE ${CATALOG_STALE}`).bind(...catalogLimits(Date.now())).first('n'),
   ]);
-  if (due.results.length || pending) await dispatch(env, { debounce: false });
+  if (due.results.length || pending || stale) await dispatch(env, { debounce: false });
 }
 
 async function dispatch(env, { debounce }) {

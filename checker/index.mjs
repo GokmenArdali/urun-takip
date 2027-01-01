@@ -2,6 +2,7 @@
 // değişiklik varsa bildirim gönderir ve sonuçları panele geri yazar.
 // DİKKAT: GitHub kayıtları herkese açık, burada e-posta/ntfy bilgisi loglanmaz.
 import { createBrowser } from './browser.mjs';
+import { countLinks, readCatalog } from './catalog.mjs';
 import { readCategory } from './category.mjs';
 import { createOutbox } from './notify.mjs';
 import { evaluate, evaluateFailure } from './rules.mjs';
@@ -60,15 +61,28 @@ async function readCategories(categories, browser) {
   });
 }
 
+// Mağazaların kategori ağaçları (günde bir). Kimse beklemediği için en sona bırakılır.
+async function readCatalogs(sites, browser) {
+  await runPool(sites, CONCURRENCY, async (site) => {
+    try {
+      const data = await withTimeout(readCatalog(site, { browser }), PRODUCT_TIMEOUT_MS);
+      await api(`/api/checker/catalogs/${encodeURIComponent(site)}`, data);
+      console.log(`✓ kategori ağacı [${site}] ${countLinks(data.tree)} kategori`);
+    } catch (e) {
+      console.log(`✗ kategori ağacı [${site}] ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
+    }
+  });
+}
+
 async function main() {
   if (!API_URL || !API_TOKEN) {
     console.log('API_URL / API_TOKEN henüz ayarlanmamış, kurulum tamamlanınca kontroller başlayacak (KURULUM.md).');
     return;
   }
   const started = Date.now();
-  const { jobs, categories = [], vapidPublicKey } = await api(`/api/checker/jobs${process.env.CHECK_ALL === '1' ? '?all=1' : ''}`);
+  const { jobs, categories = [], catalogs = [], vapidPublicKey } = await api(`/api/checker/jobs${process.env.CHECK_ALL === '1' ? '?all=1' : ''}`);
   console.log(`${jobs.length} ürün kontrol edilecek${categories.length ? `, ${categories.length} kategori okunacak` : ''}`);
-  if (!jobs.length && !categories.length) return;
+  if (!jobs.length && !categories.length && !catalogs.length) return;
 
   const browser = createBrowser();
   const outbox = createOutbox({ dryRun: process.env.NOTIFY_DRY_RUN === '1', vapidPublicKey });
@@ -130,6 +144,7 @@ async function main() {
         watches,
       });
     });
+    await readCatalogs(catalogs, browser);
   } finally {
     await browser.close();
   }

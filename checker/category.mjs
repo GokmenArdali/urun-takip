@@ -114,12 +114,12 @@ async function readInditexInPage({ path, maxProducts }) {
     const html = await fetch(`${location.pathname}?_=${stamp++}`).then((res) => res.text(), () => '');
     label = html.match(/(\d{2}\/\d{2})\s*SAAT\s*(\d{2}[:.]\d{2})/i);
   }
-  return { name: category.name, total: ids.length, saleAt: label ? `${label[1]} ${label[2].replace('.', ':')}` : null, items };
+  return { name: category.name, total: ids.length, limited: ids.length > maxProducts ? maxProducts : null, saleAt: label ? `${label[1]} ${label[2].replace('.', ':')}` : null, items };
 }
 
-async function readZaraInPage({ maxProducts }) {
-  const category = window.zara.viewPayload.category;
-  const res = await fetch(`/tr/tr/category/${category.id}/products?ajax=true`, { headers: { accept: 'application/json' } });
+async function readZaraInPage({ zaraId, maxItems }) {
+  const id = zaraId || window.zara.viewPayload.category.id;
+  const res = await fetch(`/tr/tr/category/${id}/products?ajax=true`, { headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`Kategori servisi HTTP ${res.status}`);
   const data = await res.json();
   const products = (data.productGroups ?? [])
@@ -132,7 +132,7 @@ async function readZaraInPage({ maxProducts }) {
       const price = color.price ?? p.price;
       const old = color.oldPrice ?? p.oldPrice;
       const id = color.productId ?? p.id;
-      if (items.has(id) || items.size >= maxProducts) continue;
+      if (items.has(id) || items.size >= maxItems * 2) continue;
       items.set(id, {
         id,
         title: p.name,
@@ -163,7 +163,7 @@ export function productLink(host, item) {
 }
 
 export async function readCategory(url, { browser }) {
-  const { hostname, pathname } = new URL(url);
+  const { hostname, pathname, searchParams } = new URL(url);
   const site = brandOf(hostname);
   if (!site) throw new Error('Bu sitede kategori sıralama desteklenmiyor');
 
@@ -175,7 +175,7 @@ export async function readCategory(url, { browser }) {
     );
     if (!ready) throw new Error(await explainFailure(page, 'Kategori sayfası okunamadı'));
 
-    const args = { path: decodeURI(pathname).replace(/\/$/, ''), maxProducts: MAX_PRODUCTS };
+    const args = { path: decodeURI(pathname).replace(/\/$/, ''), maxProducts: MAX_PRODUCTS, maxItems: MAX_ITEMS, zaraId: searchParams.get('v1') };
     const data = await page.evaluate(zara ? readZaraInPage : readInditexInPage, args);
     if (data.notFound) throw new Error('Kategori bulunamadı, sitedeki güncel linki yapıştır');
     if (!data.items.length) throw new Error('Bu kategoride ürün yok');
@@ -184,6 +184,8 @@ export async function readCategory(url, { browser }) {
       site,
       title: data.name,
       total: data.total,
+      // Çok büyük kategoride yalnızca ilk ürünler okunduysa panel bunu söyler
+      ...(data.limited ? { limited: data.limited } : {}),
       saleAt: data.saleAt,
       items: data.items
         .filter((i) => i.slug && i.price > 0)
