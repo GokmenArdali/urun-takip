@@ -776,21 +776,31 @@ async function dispatch(env, { debounce }) {
     await setMeta('dispatch_error', 'DISPATCH_TOKEN ayarlanmamış');
     return;
   }
-  const res = await fetch(
-    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/dispatches`,
-    {
-      method: 'POST',
+  const github = (path, init) =>
+    fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/${path}`, {
+      ...init,
       headers: {
         Authorization: `Bearer ${env.DISPATCH_TOKEN}`,
         Accept: 'application/vnd.github+json',
         'User-Agent': 'urun-takip',
         'X-GitHub-Api-Version': '2022-11-28',
       },
-      body: JSON.stringify({ ref: 'main' }),
-    },
-  );
+    });
+  const start = () => github('dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+  let res = await start();
+  let detail = res.ok ? '' : (await res.text()).slice(0, 200);
+  // GitHub, depoda 60 gün değişiklik olmayınca zamanlanmış iş akışını kapatıyor; yeniden açılıp tekrar başlatılır
+  if (!res.ok && /disabled/i.test(detail)) {
+    const enabled = await github('enable', { method: 'PUT' });
+    if (enabled.ok) {
+      res = await start();
+      detail = res.ok ? '' : (await res.text()).slice(0, 200);
+    } else {
+      detail = `iş akışı kapalı ve açılamadı (${enabled.status})`;
+    }
+  }
   await setMeta('last_dispatch', now);
-  await setMeta('dispatch_error', res.ok ? '' : `GitHub ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  await setMeta('dispatch_error', res.ok ? '' : `GitHub ${res.status}: ${detail}`);
 }
 
 // ---------- Yardımcılar ----------
