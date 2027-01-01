@@ -1205,8 +1205,9 @@ function openDrawer(id) {
   const w = watches.find((x) => x.id === id);
   if (!w) return;
   openId = id;
-  const picked = new Set(w.sizes.filter((s) => (w.product_sizes ?? []).some((x) => norm(x.name) === norm(s))).map((s) => w.product_sizes.find((x) => norm(x.name) === norm(s)).name));
-  const missing = w.product_sizes ? w.sizes.filter((s) => !w.product_sizes.some((x) => norm(x.name) === norm(s))) : [];
+  const wanted = wantedSizes(w);
+  const picked = new Set((w.product_sizes ?? []).filter((x) => wanted.includes(norm(x.name))).map((x) => x.name));
+  const missing = w.product_sizes ? w.sizes.filter((s, i) => !w.product_sizes.some((x) => norm(x.name) === wanted[i])) : [];
   let mode = w.target_percent ? 'pct' : 'tl';
   const currentTarget = w.target_percent ? String(w.target_percent) : w.target_price ? String(w.target_price).replace('.', ',') : '';
   const otherColors = (w.colors ?? []).filter((c) => !c.current);

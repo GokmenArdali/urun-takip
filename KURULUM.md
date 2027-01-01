@@ -27,7 +27,7 @@ Tamamen ücretsiz servislerle çalışır, bilgisayarının açık olması gerek
 - **Paylaş menüsü (Android):** Zara/Trendyol uygulamasında Paylaş → Ürün Takip deyince link ekleme formuna gelir.
 - **Ben de takip et:** "Herkes" sekmesinde arkadaşının ürününü tek dokunuşla kendi listene eklersin.
 - **Beden seçimi:** Bilinen üründe link yapıştırınca bedenler düğme olarak çıkar; kartlardaki bedenlere dokunarak değiştirilir.
-- **Kategori sırala:** Zara, Massimo Dutti, Pull&Bear, Bershka, Stradivarius ve Oysho'da bir kategori linkindeki ürünleri ödenecek
+- **Kategori sırala:** Zara, Massimo Dutti, Pull&Bear, Bershka, H&M, Lefties, Stradivarius ve Oysho'da bir kategori linkindeki ürünleri ödenecek
   gerçek fiyata göre sıralar (açıklanmış ama başlamamış indirim dahil); fiyat, beden, renk ve indirim oranı filtresi,
   tek dokunuşla takip. Mağaza ve kategori panelden seçilir ya da link yapıştırılır; kategori listeleri günde bir yenilenir.
 - **Düzenleme / durdurma:** Hedef, hızlı takip, mağaza stoğu ve durdurma panelden değiştirilir.
