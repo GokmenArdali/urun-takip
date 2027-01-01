@@ -103,6 +103,8 @@ async function handle(request, env, ctx) {
     await requireToken(request, env);
     if (route === 'GET /api/checker/jobs') return checkerJobs(env, url.searchParams.get('all') === '1');
     if (route === 'POST /api/checker/results') return checkerResults(request, env);
+    const category = request.method === 'POST' && url.pathname.match(/^\/api\/checker\/categories\/(\d+)$/);
+    if (category) return saveCategory(request, env, Number(category[1]), url.searchParams);
     throw new HttpError(404, 'Bulunamadı');
   }
 
@@ -117,6 +119,11 @@ async function handle(request, env, ctx) {
   if (route === 'POST /api/push') return savePush(request, env);
   if (route === 'DELETE /api/push') return deletePush(request, env);
   if (route === 'POST /api/push/test') return testPush(request, env, url.origin);
+  if (route === 'GET /api/categories') return listCategories(env);
+  if (route === 'POST /api/categories') return requestCategory(request, env, ctx);
+  const cat = url.pathname.match(/^\/api\/categories\/(\d+)$/);
+  if (cat && request.method === 'GET') return getCategory(env, Number(cat[1]));
+  if (cat && request.method === 'DELETE') return deleteCategory(env, Number(cat[1]));
   const one = url.pathname.match(/^\/api\/watches\/(\d+)$/);
   if (one && request.method === 'DELETE') return deleteWatch(env, Number(one[1]), contactOf(url));
   if (one && request.method === 'PATCH') return updateWatch(request, env, ctx, Number(one[1]), contactOf(url));
@@ -405,6 +412,82 @@ async function status(env) {
   });
 }
 
+// ---------- Kategori sıralama ----------
+
+const MAX_CATEGORIES = 40;
+const CATEGORY_KEEP_MS = 30 * DAY;
+// Liste bu kadar yeniyse tekrar okutmaya gerek yok
+const CATEGORY_FRESH_MS = 3 * 60_000;
+const CATEGORY_SITES = new Set(['Zara', 'Pull&Bear', 'Bershka', 'Stradivarius', 'Massimo Dutti', 'Oysho']);
+
+// Ürün linkleri (…-l07720504, …-c0p123.html, …-p01437331.html) kategori sayılmaz
+export function isCategoryUrl(url) {
+  const path = new URL(url).pathname.replace(/\/$/, '');
+  return siteName(url) === 'Zara' ? /-l\d+\.html$/.test(path) : /-[nc]\d+(\.html)?$/.test(path);
+}
+
+async function listCategories(env) {
+  const { results } = await env.DB.prepare(
+    'SELECT id, url, site, title, count, pending, error, requested_at, checked_at FROM categories ORDER BY requested_at DESC',
+  ).all();
+  return json({ categories: results });
+}
+
+async function requestCategory(request, env, ctx) {
+  const { url: raw } = await readJson(request);
+  const u = new URL(normalizeUrl(raw));
+  u.search = ''; // filtre ve sayfa bilgisi kategoriyi değiştirmiyor
+  const url = u.toString();
+  const site = siteName(url);
+  if (!CATEGORY_SITES.has(site)) {
+    throw new HttpError(400, `Kategori sıralama şu sitelerde çalışıyor: ${[...CATEGORY_SITES].join(', ')}`);
+  }
+  if (!isCategoryUrl(url)) throw new HttpError(400, 'Bu bir kategori linki değil. Ürünlerin listelendiği sayfanın linkini yapıştır.');
+
+  const now = Date.now();
+  const existing = await env.DB.prepare('SELECT id, pending, error, checked_at FROM categories WHERE url = ?').bind(url).first();
+  const fresh = existing && !existing.pending && !existing.error && now - existing.checked_at < CATEGORY_FRESH_MS;
+  if (existing?.pending || fresh) {
+    await env.DB.prepare('UPDATE categories SET requested_at = ? WHERE id = ?').bind(now, existing.id).run();
+    return json({ ok: true, id: existing.id, pending: !!existing.pending });
+  }
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO categories (url, site, requested_at) VALUES (?, ?, ?)
+       ON CONFLICT(url) DO UPDATE SET pending = 1, error = NULL, requested_at = excluded.requested_at`,
+    ).bind(url, site, now),
+    env.DB.prepare('DELETE FROM categories WHERE requested_at < ?').bind(now - CATEGORY_KEEP_MS),
+    env.DB.prepare('DELETE FROM categories WHERE id NOT IN (SELECT id FROM categories ORDER BY requested_at DESC LIMIT ?)').bind(MAX_CATEGORIES),
+  ]);
+  const id = await env.DB.prepare('SELECT id FROM categories WHERE url = ?').bind(url).first('id');
+  ctx.waitUntil(dispatch(env, { debounce: false }));
+  return json({ ok: true, id, pending: true });
+}
+
+// Liste büyük olabildiği için çözümlenmeden, kontrol programının yazdığı hâliyle iletilir
+async function getCategory(env, id) {
+  const data = await env.DB.prepare('SELECT data FROM categories WHERE id = ?').bind(id).first('data');
+  if (!data) throw new HttpError(404, 'Liste henüz hazır değil');
+  return new Response(data, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+async function deleteCategory(env, id) {
+  await env.DB.prepare('DELETE FROM categories WHERE id = ?').bind(id).run();
+  return json({ ok: true });
+}
+
+async function saveCategory(request, env, id, params) {
+  const error = params.get('error');
+  if (error) {
+    await env.DB.prepare('UPDATE categories SET pending = 0, error = ? WHERE id = ?').bind(error.slice(0, 300), id).run();
+    return json({ ok: true });
+  }
+  await env.DB.prepare('UPDATE categories SET pending = 0, error = NULL, title = ?, count = ?, data = ?, checked_at = ? WHERE id = ?')
+    .bind((params.get('title') ?? '').slice(0, 120), Number(params.get('count')) || 0, await request.text(), Date.now(), id)
+    .run();
+  return json({ ok: true });
+}
+
 // ---------- Telefon/bilgisayar bildirimleri (Web Push) ----------
 
 async function savePush(request, env) {
@@ -521,7 +604,8 @@ async function checkerJobs(env, all) {
         ).all()
       ).results
     : (await dueQuery(env).all()).results;
-  if (!products.length) return json({ jobs: [] });
+  const { results: categories } = await env.DB.prepare('SELECT id, url FROM categories WHERE pending = 1 ORDER BY requested_at').all();
+  if (!products.length) return json({ jobs: [], categories });
 
   const ids = JSON.stringify(products.map((p) => p.id));
   const [{ results: watches }, { results: history }, { results: subs }] = await Promise.all([
@@ -570,7 +654,7 @@ async function checkerJobs(env, all) {
       })),
     };
   });
-  return json({ jobs, vapidPublicKey: env.VAPID_PUBLIC_KEY || null });
+  return json({ jobs, categories, vapidPublicKey: env.VAPID_PUBLIC_KEY || null });
 }
 
 async function checkerResults(request, env) {
@@ -668,8 +752,15 @@ async function siteAlerts(env, now) {
 // ---------- GitHub'daki kontrol programını başlatma ----------
 
 async function dispatchIfDue(env) {
-  const due = await dueQuery(env).all();
-  if (due.results.length) await dispatch(env, { debounce: false });
+  // Yarım saattir okunamayan kategori isteği sonsuza kadar denenmesin
+  await env.DB.prepare("UPDATE categories SET pending = 0, error = 'Liste hazırlanamadı, tekrar dene' WHERE pending = 1 AND requested_at < ?")
+    .bind(Date.now() - 30 * 60_000)
+    .run();
+  const [due, pending] = await Promise.all([
+    dueQuery(env).all(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM categories WHERE pending = 1').first('n'),
+  ]);
+  if (due.results.length || pending) await dispatch(env, { debounce: false });
 }
 
 async function dispatch(env, { debounce }) {

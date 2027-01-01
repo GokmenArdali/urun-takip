@@ -2,6 +2,7 @@
 // değişiklik varsa bildirim gönderir ve sonuçları panele geri yazar.
 // DİKKAT: GitHub kayıtları herkese açık, burada e-posta/ntfy bilgisi loglanmaz.
 import { createBrowser } from './browser.mjs';
+import { readCategory } from './category.mjs';
 import { createOutbox } from './notify.mjs';
 import { evaluate, evaluateFailure } from './rules.mjs';
 import { adapterFor, checkProduct } from './sites/index.mjs';
@@ -11,6 +12,7 @@ const API_URL = (process.env.API_URL ?? '').trim().replace(/\/$/, '');
 const API_TOKEN = (process.env.API_TOKEN ?? '').trim();
 const CONCURRENCY = Number(process.env.CONCURRENCY || 3);
 const PRODUCT_TIMEOUT_MS = 90_000;
+const CATEGORY_TIMEOUT_MS = 120_000;
 // Bir çalıştırma çok uzarsa yeni ürün başlatma; kalanlar sonraki çalıştırmada
 const MAX_RUN_MS = 12 * 60_000;
 
@@ -41,21 +43,39 @@ async function runPool(items, limit, fn) {
   await Promise.all(workers);
 }
 
+// Panelden istenen kategori listeleri. Kullanıcı ekranda beklediği için ürün kontrollerinden önce yapılır.
+async function readCategories(categories, browser) {
+  await runPool(categories, CONCURRENCY, async (category) => {
+    const t0 = Date.now();
+    const secs = () => ((Date.now() - t0) / 1000).toFixed(1);
+    try {
+      const data = await withTimeout(readCategory(category.url, { browser }), CATEGORY_TIMEOUT_MS);
+      await api(`/api/checker/categories/${category.id}?${new URLSearchParams({ title: data.title, count: data.items.length })}`, data);
+      console.log(`✓ kategori [${data.site}] ${data.title} · ${data.items.length} satır · ${secs()} sn`);
+    } catch (e) {
+      const error = String(e.message || e).split('\n')[0].slice(0, 200);
+      console.log(`✗ kategori #${category.id} ${error} · ${secs()} sn`);
+      await api(`/api/checker/categories/${category.id}?${new URLSearchParams({ error })}`, {}).catch((err) => console.error(err.message));
+    }
+  });
+}
+
 async function main() {
   if (!API_URL || !API_TOKEN) {
     console.log('API_URL / API_TOKEN henüz ayarlanmamış, kurulum tamamlanınca kontroller başlayacak (KURULUM.md).');
     return;
   }
   const started = Date.now();
-  const { jobs, vapidPublicKey } = await api(`/api/checker/jobs${process.env.CHECK_ALL === '1' ? '?all=1' : ''}`);
-  console.log(`${jobs.length} ürün kontrol edilecek`);
-  if (!jobs.length) return;
+  const { jobs, categories = [], vapidPublicKey } = await api(`/api/checker/jobs${process.env.CHECK_ALL === '1' ? '?all=1' : ''}`);
+  console.log(`${jobs.length} ürün kontrol edilecek${categories.length ? `, ${categories.length} kategori okunacak` : ''}`);
+  if (!jobs.length && !categories.length) return;
 
   const browser = createBrowser();
   const outbox = createOutbox({ dryRun: process.env.NOTIFY_DRY_RUN === '1', vapidPublicKey });
   const results = [];
 
   try {
+    await readCategories(categories, browser);
     await runPool(jobs, CONCURRENCY, async (job) => {
       if (Date.now() - started > MAX_RUN_MS) return;
       const site = adapterFor(job.url).name;
@@ -113,6 +133,8 @@ async function main() {
   } finally {
     await browser.close();
   }
+
+  if (!jobs.length) return;
 
   // Önce kullanıcı bildirimleri; geçersiz telefon abonelikleri sonuçlarla birlikte panele bildirilir
   const { failed, expired } = await outbox.flush();

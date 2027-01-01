@@ -1,0 +1,36 @@
+name: Deneme
+
+# Site okuyucularını GitHub'da dener; kişisel bilgisayarda Chrome açmaya gerek kalmaz.
+# "deneme" dalına gönderim yapınca .github/deneme.txt içindeki linkler okunur. Canlı sisteme ve bildirimlere dokunmaz.
+on:
+  workflow_dispatch:
+    inputs:
+      linkler:
+        description: 'Boşlukla ayrılmış linkler (boşsa deneme.txt)'
+        type: string
+  push:
+    branches: [deneme]
+
+concurrency:
+  group: deneme
+  cancel-in-progress: true
+
+jobs:
+  deneme:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: command -v xvfb-run || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb)
+      - env:
+          LINKLER: ${{ inputs.linkler }}
+        run: |
+          printf '%s\n' ${LINKLER:-$(cat .github/deneme.txt)} > /tmp/linkler
+          mapfile -t L < /tmp/linkler
+          xvfb-run --auto-servernum node checker/dene.mjs "${L[@]}"

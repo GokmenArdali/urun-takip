@@ -1,7 +1,7 @@
 // Pull&Bear, Bershka, Stradivarius, Massimo Dutti, Oysho, Lefties, Zara Home: hepsi aynı altyapı
-import { explainFailure, ogImage, open, poll, sleep, withPage } from '../browser.mjs';
+import { explainFailure, ogImage, open, poll, withPage } from '../browser.mjs';
 
-const BRANDS = {
+export const INDITEX_BRANDS = {
   'pullandbear.com': 'Pull&Bear',
   'bershka.com': 'Bershka',
   'stradivarius.com': 'Stradivarius',
@@ -33,15 +33,47 @@ function sizesOf(color) {
   return [...bySize.values()];
 }
 
-const brandOf = (host) => Object.entries(BRANDS).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1];
+const colorsOf = (product) =>
+  product.detail?.colors?.length
+    ? product.detail.colors
+    : (product.bundleProductSummaries?.find((b) => b.detail?.colors?.length)?.detail.colors ?? []);
+
+// Rengin kendi resmi (sayfa etiketindeki resim başka ürüne ait olabiliyor)
+function imageOf(product, color) {
+  const details = [product.detail, ...(product.bundleProductSummaries ?? []).map((b) => b.detail)];
+  const media = details.flatMap((d) => d?.xmedia ?? []).find((x) => x.path?.split('/').pop() === String(color.id));
+  const photos = (media?.xmediaItems ?? []).flatMap((x) => x.medias ?? []).filter((m) => m.extraInfo?.deliveryUrl);
+  // r, r1: kumaş deseni
+  return (photos.find((m) => !/^r\d*$/.test(m.extraInfo.originalName)) ?? photos[0])?.extraInfo.deliveryUrl ?? null;
+}
+
+// Gelen veri gerçekten linkteki ürüne mi ait? (ürün/renk numarası ya da linkteki referans kodu)
+export function isWanted(id, product, wantedId, wantedRef) {
+  const colors = colorsOf(product);
+  if (wantedId && (id === wantedId || String(product.id) === wantedId || colors.some((c) => String(c.catentryId) === wantedId))) return true;
+  if (wantedRef && colors.some((c) => c.reference?.replace(/^C/, '').startsWith(wantedRef))) return true;
+  return !wantedId && !wantedRef;
+}
+
+// Sayfa içinde çalışır
+async function fetchDetail(id) {
+  const { iStoreId: store } = window.inditex;
+  const q = 'languageId=-43&appId=1';
+  const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null));
+  const catalog = window.inditex.iCatalogId ?? (await get(`/itxrest/2/catalog/store/${store}?${q}`)).catalogs[0].id;
+  return get(`/itxrest/2/catalog/store/${store}/${catalog}/category/0/product/${id}/detail?${q}`);
+}
+
+const brandOf = (host) => Object.entries(INDITEX_BRANDS).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1];
 
 export default {
   name: 'Inditex',
   match: (host) => !!brandOf(host),
 
   async check(url, { browser }) {
-    const params = new URL(url).searchParams;
-    const wantedId = params.get('pelement') ?? params.get('productId');
+    const { searchParams: params, pathname } = new URL(url);
+    const wantedId = params.get('pelement') ?? params.get('productId') ?? pathname.match(/-c0p(\d+)/)?.[1] ?? null;
+    const wantedRef = pathname.match(/-l(\d{8})/)?.[1] ?? null;
     const wantedColor = params.get('cS') ?? params.get('colorId') ?? params.get('color');
     const details = new Map();
 
@@ -52,17 +84,20 @@ export default {
       });
       await open(page, url);
 
-      if (!(await poll(() => details.size > 0))) {
-        throw new Error(await explainFailure(page, 'Ürün verisi okunamadı'));
+      // Sayfa önerilen başka ürünlerin verisini de çekiyor; sadece linkteki ürün kabul edilir
+      const find = () => [...details].find(([id, p]) => p && isWanted(id, p, wantedId, wantedRef))?.[1];
+      let product = await poll(find, { timeout: wantedId ? 10000 : 30000 });
+      // Bazı sayfalar kendi ürününün verisini ayrıca istemiyor, o zaman biz isteriz
+      if (!product && wantedId) {
+        product = await page.evaluate(fetchDetail, wantedId).catch(() => null);
+        if (product && !isWanted(wantedId, product, wantedId, wantedRef)) product = null;
       }
-      await sleep(1000); // aynı anda gelen başka detay isteği varsa onu da bekle
-      const product = (wantedId && details.get(wantedId)) || [...details.values()].find(Boolean);
-      if (!product) throw new Error('Ürün verisi okunamadı');
+      if (!product) throw new Error(await explainFailure(page, 'Ürün verisi okunamadı'));
 
-      const colors = product.detail?.colors?.length
-        ? product.detail.colors
-        : (product.bundleProductSummaries?.find((b) => b.detail?.colors?.length)?.detail.colors ?? []);
-      const color = colors.find((c) => String(c.id) === wantedColor) ?? colors[0];
+      const colors = colorsOf(product);
+      // pelement, seçili rengin kendi numarası (linkte renk kodu yoksa rengi bundan buluruz)
+      const color =
+        colors.find((c) => String(c.id) === wantedColor) ?? colors.find((c) => String(c.catentryId) === wantedId) ?? colors[0];
       if (!color) throw new Error('Üründe renk/beden bilgisi yok');
 
       const sizes = sizesOf(color);
@@ -70,7 +105,7 @@ export default {
       return {
         title: product.name,
         color: color.name,
-        image: await ogImage(page),
+        image: imageOf(product, color) ?? (await ogImage(page)),
         price: Math.min(...sizes.map((s) => s.price).filter((p) => p > 0)),
         listPrice: oldPrices.length ? Math.max(...oldPrices) : null,
         sizes,

@@ -182,6 +182,35 @@
   .notice { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--text-2); flex-wrap: wrap; }
   .notice .acts { display: flex; gap: 22px; align-items: center; }
 
+  /* Kategori sıralama */
+  .views { padding-top: 26px; }
+  .help-btn { width: 30px; height: 30px; border: 1px solid var(--line-2); font-size: 14px; line-height: 1; vertical-align: middle; margin-left: 14px; font-family: "Hanken Grotesk", sans-serif; }
+  .help-btn:hover { border-color: var(--text); }
+  .past { border-top: 1px solid var(--line); }
+  .past > div { display: flex; align-items: center; gap: 18px; border-bottom: 1px solid var(--line); }
+  .past .go { flex: 1; min-width: 0; text-align: left; padding: 14px 0; display: flex; justify-content: space-between; gap: 18px; font-size: 14px; }
+  .past .go span:last-child { color: var(--muted); font-size: 13px; text-align: right; }
+  .past .go.on { font-weight: 600; }
+  .past .bad { color: var(--sale) !important; }
+  .filters { display: grid; grid-template-columns: 1.1fr 1fr 1.4fr; gap: 28px 44px; padding: 26px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 34px; }
+  .filters .wide { grid-column: 1 / -1; }
+  @media (max-width: 860px) { .filters { grid-template-columns: 1fr; gap: 24px; } }
+  select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
+  select.input option { background: var(--panel); color: var(--text); }
+  .item .now { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .item .text-btn { margin-top: 12px; align-self: flex-start; }
+  .item a.media { display: block; }
+  #cat-result { scroll-margin-top: 70px; }
+  .more { text-align: center; padding-top: 44px; }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+  .steps li::before { content: counter(s); color: var(--muted); }
+  .steps b { display: block; font-weight: 600; }
+  .steps span { color: var(--text-2); }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  /* iPhone, 16 pikselden küçük alanlara dokununca sayfayı büyütüyor */
+  @media (max-width: 720px) { .input { font-size: 16px; } }
+
   /* Detay paneli */
   .scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); opacity: 0; transition: opacity .3s; }
   .scrim.show { opacity: 1; }
@@ -288,6 +317,9 @@
   <!-- Ana ekran -->
   <div id="app" class="hidden">
     <div class="notice hidden" id="notice"></div>
+    <div class="tabs views" id="views"><button type="button" data-view="takip" class="on">Takip</button><button type="button" data-view="kategori">Kategori sırala</button></div>
+
+    <div id="v-takip">
 
     <section class="intro">
       <h1 class="serif">Doğru beden,<br><em>doğru fiyat.</em></h1>
@@ -331,6 +363,25 @@
       </div>
       <div class="grid" id="list"></div>
     </section>
+    </div>
+
+    <!-- Kategori sıralama -->
+    <div id="v-kategori" class="hidden">
+      <div class="list-head">
+        <h2 class="serif">Kategori sırala<button class="help-btn" id="cat-help" type="button" aria-label="Nasıl kullanılır?">?</button></h2>
+      </div>
+      <form id="cat-form" autocomplete="off">
+        <label class="label" for="cat-url">Kategori linki</label>
+        <div class="url-row">
+          <input class="input big" type="url" id="cat-url" required placeholder="Ürünlerin listelendiği sayfanın linki" inputmode="url">
+          <button class="btn solid" type="submit" id="cat-btn">Sırala</button>
+        </div>
+        <div class="hint">Zara, Massimo Dutti, Pull&amp;Bear, Bershka, Stradivarius ve Oysho kategorileri.</div>
+        <div class="msg" id="cat-msg" role="status"></div>
+      </form>
+      <div class="past" id="cat-past"></div>
+      <section id="cat-result" class="hidden"></section>
+    </div>
   </div>
 </main>
 
@@ -614,6 +665,14 @@ function targetValue(raw, mode) {
 }
 $('add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  // Ürün yerine kategori linki yapıştırıldıysa doğru yere götür
+  if (isCategoryLink($('url').value.trim())) {
+    const url = $('url').value.trim();
+    $('url').value = '';
+    showView('kategori');
+    requestCategory(url);
+    return;
+  }
   const msg = $('add-msg');
   msg.className = 'msg';
   msg.textContent = 'Ekleniyor…';
@@ -699,6 +758,234 @@ function renderList() {
     : `<div class="empty"><span class="serif">${tab === 'mine' ? 'Henüz takip yok.' : 'Liste boş.'}</span><span>${tab === 'mine' ? 'Yukarıya bir ürün linki yapıştırarak başla.' : 'Henüz kimse ürün eklemedi.'}</span></div>`;
   $('list').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openDrawer(Number(b.dataset.open))));
 }
+
+// ---------- Kategori sıralama ----------
+const CAT_PAGE = 48;
+let categories = [];
+let cat = null;          // açık liste: {id, data}
+let catShown = CAT_PAGE;
+let catTimer = null;
+const catFilter = { sort: 'asc', off: 0, sizes: new Set(), text: '', hideOut: true };
+
+const isCategoryLink = (raw) => {
+  try {
+    const u = new URL(raw);
+    const path = u.pathname.replace(/\/$/, '');
+    if (/(^|\.)zara\.com$/.test(u.hostname)) return /-l\d+\.html$/.test(path);
+    return /(^|\.)(massimodutti|pullandbear|bershka|stradivarius|oysho)\.com$/.test(u.hostname) && /-[nc]\d+(\.html)?$/.test(path);
+  } catch { return false; }
+};
+
+function showView(name) {
+  $('views').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  $('v-takip').classList.toggle('hidden', name !== 'takip');
+  $('v-kategori').classList.toggle('hidden', name !== 'kategori');
+  history.replaceState(null, '', name === 'kategori' ? '#kategori' : location.pathname);
+  clearTimeout(catTimer);
+  if (name === 'kategori') refreshCategories();
+}
+$('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); });
+
+async function refreshCategories() {
+  clearTimeout(catTimer);
+  try { categories = (await api('/api/categories')).categories; } catch { return; }
+  renderPast();
+  const open = cat && categories.find((c) => c.id === cat.id);
+  if (open && open.checked_at !== cat.checkedAt && !open.pending && !open.error) await openCategory(open.id);
+  else if (open && cat.data) renderCatHead();
+  // Hazırlanan liste varken sık, yoksa hiç sorma
+  if (categories.some((c) => c.pending)) catTimer = setTimeout(() => { if (!document.hidden) refreshCategories(); }, 5000);
+}
+function renderPast() {
+  $('cat-past').innerHTML = categories.map((c) => {
+    const state = c.pending ? 'Hazırlanıyor' : c.error ? esc(c.error) : `${c.count} ürün · ${ago(c.checked_at)}`;
+    const name = c.title || decodeURI(new URL(c.url).pathname).split('/').pop().replace(/-[nlc]\d+(\.html)?$/, '').replace(/-/g, ' ');
+    return `<div><button type="button" class="go ${cat?.id === c.id ? 'on' : ''}" data-cat="${c.id}"><span>${esc(c.site)} · ${esc(name)}</span><span class="${c.error && !c.pending ? 'bad' : ''}">${state}</span></button><button type="button" class="text-btn" data-del="${c.id}" aria-label="${esc(c.site)} ${esc(name)} listesini sil">Sil</button></div>`;
+  }).join('');
+}
+$('cat-past').addEventListener('click', async (e) => {
+  const go = e.target.closest('[data-cat]'), del = e.target.closest('[data-del]');
+  if (go) {
+    const c = categories.find((x) => x.id === Number(go.dataset.cat));
+    if (c.checked_at) openCategory(c.id);
+    else if (c.error) requestCategory(c.url);
+  }
+  if (del) {
+    const id = Number(del.dataset.del);
+    try { await api(`/api/categories/${id}`, { method: 'DELETE' }); } catch (err) { toast(err.message, true); }
+    if (cat?.id === id) { cat = null; $('cat-result').classList.add('hidden'); }
+    refreshCategories();
+  }
+});
+
+async function requestCategory(url) {
+  const msg = $('cat-msg');
+  $('cat-btn').disabled = true;
+  msg.className = 'msg';
+  msg.textContent = '';
+  try {
+    const { id, pending } = await api('/api/categories', { method: 'POST', body: { url } });
+    $('cat-url').value = '';
+    if (pending) {
+      msg.textContent = 'Liste hazırlanıyor. Genelde 1-2 dakika sürer, hazır olunca burada açılır.';
+      if (cat?.id !== id) { cat = { id, checkedAt: null, data: null }; $('cat-result').classList.add('hidden'); }
+    } else await openCategory(id);
+    await refreshCategories();
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  finally { $('cat-btn').disabled = false; }
+}
+$('cat-form').addEventListener('submit', (e) => { e.preventDefault(); requestCategory($('cat-url').value.trim()); });
+
+async function openCategory(id) {
+  try {
+    const data = await api(`/api/categories/${id}`);
+    const same = cat?.id === id && cat.data;
+    cat = { id, checkedAt: categories.find((c) => c.id === id)?.checked_at, data };
+    if (!same) { catFilter.sizes.clear(); catFilter.text = ''; catFilter.off = 0; }
+    catShown = CAT_PAGE;
+    $('cat-msg').textContent = '';
+    renderPast();
+    renderCategory();
+    if (!same) $('cat-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { toast(err.message, true); }
+}
+
+// Ödenecek gerçek fiyat: açıklanmış indirim varsa o, yoksa şu anki fiyat
+const payPrice = (i) => i.futurePrice ?? i.price;
+const basePrice = (i) => Math.max(i.oldPrice ?? 0, i.price);
+const offRate = (i) => Math.round((1 - payPrice(i) / basePrice(i)) * 100);
+const isOut = (i) => i.soldOut || (i.sizes && !i.sizes.length);
+
+const SIZE_ORDER = ['3XS', 'XXXS', 'XXS', '2XS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
+function sizeRank(s) {
+  const i = SIZE_ORDER.indexOf(norm(s));
+  return i >= 0 ? i : 100 + (parseFloat(norm(s).replace(/[^\d.]/g, '')) || 900);
+}
+function categoryItems() {
+  const f = catFilter;
+  const words = f.text.toLocaleLowerCase('tr-TR').split(/\s+/).filter(Boolean);
+  const list = cat.data.items.filter((i) =>
+    !(f.hideOut && isOut(i)) &&
+    offRate(i) >= f.off &&
+    (!f.sizes.size || i.sizes?.some((s) => f.sizes.has(norm(s)))) &&
+    words.every((w) => `${i.title} ${i.color}`.toLocaleLowerCase('tr-TR').includes(w)));
+  const by = { asc: (a, b) => payPrice(a) - payPrice(b), desc: (a, b) => payPrice(b) - payPrice(a), off: (a, b) => offRate(b) - offRate(a) || payPrice(a) - payPrice(b) };
+  return list.sort(by[f.sort]);
+}
+// Açıklanan başlangıç saati geçti mi? ("01/01 20:00", yıl listenin okunduğu tarihten)
+function saleStarted() {
+  const m = cat.data.saleAt?.match(/^(\d{2})\/(\d{2}) (\d{2}):(\d{2})$/);
+  if (!m) return false;
+  const read = new Date(cat.checkedAt);
+  const start = new Date(read.getFullYear(), m[2] - 1, m[1], m[3], m[4]);
+  if (start - read < -180 * 86400000) start.setFullYear(start.getFullYear() + 1);
+  return start > read && Date.now() >= start;
+}
+function renderCatHead() {
+  const c = categories.find((x) => x.id === cat.id);
+  const upcoming = cat.data.items.filter((i) => i.futurePrice).length;
+  const parts = [c?.pending ? 'Yenileniyor' : `${ago(cat.checkedAt)} güncellendi`];
+  if (saleStarted()) parts.push('İndirim başladı, güncel fiyat ve bedenler için yenile');
+  else if (upcoming) parts.push(cat.data.saleAt ? `${upcoming} üründe ${cat.data.saleAt} itibarıyla geçerli fiyat kullanıldı` : `${upcoming} üründe açıklanmış indirim fiyatı kullanıldı`);
+  if (cat.data.items.every((i) => i.sizes == null)) parts.push('Bu site listede beden bilgisi vermiyor');
+  $('cat-info').textContent = parts.join(' · ');
+  $('cat-refresh').disabled = !!c?.pending;
+}
+function renderCategory() {
+  const box = $('cat-result');
+  const names = new Map();
+  for (const i of cat.data.items) for (const s of i.sizes ?? []) names.set(norm(s), s);
+  const sizes = [...names].sort((a, b) => sizeRank(a[1]) - sizeRank(b[1]));
+  const opt = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="list-head"><h2 class="serif">${esc(cat.data.title || cat.data.site)}<span class="count" id="cat-count"></span></h2><button class="text-btn" id="cat-refresh" type="button">Yenile</button></div>
+    <p class="hint" id="cat-info" style="margin:-12px 0 24px"></p>
+    <div class="filters">
+      <div><label class="label" for="cat-sort">Sıralama</label><select class="input" id="cat-sort">${opt('asc', 'Ucuzdan pahalıya', catFilter.sort)}${opt('desc', 'Pahalıdan ucuza', catFilter.sort)}${opt('off', 'En yüksek indirim', catFilter.sort)}</select></div>
+      <div><label class="label" for="cat-off">İndirim</label><select class="input" id="cat-off">${opt(0, 'Hepsi', catFilter.off)}${[20, 30, 40, 50, 60].map((n) => opt(n, `%${n} ve üzeri`, catFilter.off)).join('')}</select></div>
+      <div><label class="label" for="cat-text">Ara</label><input class="input" id="cat-text" value="${esc(catFilter.text)}" placeholder="Örneğin siyah kazak"></div>
+      ${sizes.length ? `<div class="wide"><span class="label" style="display:block;margin-bottom:12px">Stokta olan beden</span><div class="sizes-pick" id="cat-sizes">${sizes.map(([k, s]) => `<button type="button" class="size ${catFilter.sizes.has(k) ? 'on' : ''}" data-size="${esc(k)}" aria-pressed="${catFilter.sizes.has(k)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+      <label class="check wide"><input type="checkbox" id="cat-out" ${catFilter.hideOut ? 'checked' : ''}><div><b>Tükenenleri gizle</b></div></label>
+    </div>
+    <div class="grid" id="cat-grid"></div>
+    <div class="more"><button class="btn hidden" id="cat-more" type="button">Daha fazla göster</button></div>`;
+  const changed = () => { catShown = CAT_PAGE; renderCatGrid(); };
+  $('cat-sort').addEventListener('change', (e) => { catFilter.sort = e.target.value; changed(); });
+  $('cat-off').addEventListener('change', (e) => { catFilter.off = Number(e.target.value); changed(); });
+  $('cat-text').addEventListener('input', (e) => { catFilter.text = e.target.value; changed(); });
+  $('cat-out').addEventListener('change', (e) => { catFilter.hideOut = e.target.checked; changed(); });
+  $('cat-sizes')?.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const k = b.dataset.size, on = !catFilter.sizes.has(k);
+    on ? catFilter.sizes.add(k) : catFilter.sizes.delete(k);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    changed();
+  });
+  $('cat-more').addEventListener('click', () => { catShown += CAT_PAGE; renderCatGrid(); });
+  $('cat-refresh').addEventListener('click', () => requestCategory(categories.find((c) => c.id === cat.id).url));
+  $('cat-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-follow]'); if (b) followFromCategory(b); });
+  renderCatHead();
+  renderCatGrid();
+}
+function renderCatGrid() {
+  const items = categoryItems();
+  const started = saleStarted();
+  $('cat-count').textContent = `${items.length} ürün`;
+  $('cat-more').classList.toggle('hidden', items.length <= catShown);
+  $('cat-grid').innerHTML = items.length ? items.slice(0, catShown).map((i) => {
+    const off = offRate(i);
+    return `<article class="item">
+      <a class="media" href="${esc(i.url)}" target="_blank" rel="noopener">${i.image ? `<img src="${esc(i.image)}" alt="${esc(i.title)}" loading="lazy" referrerpolicy="no-referrer">` : '<span class="empty-img">Görsel yok</span>'}</a>
+      <div class="info">
+        <span class="label">${esc(upper(i.color))}</span>
+        <div class="name">${esc(i.title)}</div>
+        <div class="price"><span>${tl(payPrice(i))}</span>${off > 0 ? `<s>${tl(basePrice(i))}</s><em>−%${off}</em>` : ''}</div>
+        ${i.futurePrice && !started ? `<div class="now">${cat.data.saleAt ? `${esc(cat.data.saleAt)} itibarıyla` : 'Açıklanmış indirim'}, şu an ${tl(i.price)}</div>` : ''}
+        ${i.sizes ? `<div class="sz">${i.sizes.length ? i.sizes.map((s) => `<span class="${catFilter.sizes.has(norm(s)) ? 'want' : ''}">${esc(s)}</span>`).join('') : '<span class="missing">Tükendi</span>'}</div>` : ''}
+      </div>
+      <button type="button" class="text-btn" data-follow="${esc(i.url)}">Takibe al</button>
+    </article>`;
+  }).join('') : '<div class="empty"><span class="serif">Uygun ürün yok.</span><span>Filtrelerden birini gevşetmeyi dene.</span></div>';
+}
+async function followFromCategory(b) {
+  b.disabled = true;
+  const item = cat.data.items.find((i) => i.url === b.dataset.follow);
+  // Filtrede seçili bedenler takibe de aktarılır
+  const sizes = (item.sizes ?? []).filter((s) => catFilter.sizes.has(norm(s)));
+  try {
+    await api('/api/watches', { method: 'POST', body: { url: item.url, sizes, owner: profile.owner, email: profile.email, ntfy: profile.ntfy } });
+    b.textContent = 'Takipte';
+    toast(sizes.length ? `Takibe alındı: ${sizes.join(', ')}` : 'Takibe alındı, tüm bedenler');
+    refresh();
+  } catch (err) { b.disabled = false; toast(err.message, true); }
+}
+
+$('cat-help').addEventListener('click', () => {
+  $('drawer').innerHTML = `
+    <div class="d-head"><span class="label">Yardım</span><button class="text-btn" id="d-close" type="button">Kapat</button></div>
+    <div class="d-body">
+      <div class="d-sec"><h3 class="serif" style="font-size:28px;margin:0 0 10px;font-weight:400">Nasıl kullanılır?</h3>
+        <p style="margin:0;color:var(--text-2)">Mağazaların kendi sıralaması çoğu zaman etiket fiyatına bakıyor. Burada ürünler ödeyeceğin fiyata göre sıralanır.</p></div>
+      <ol class="steps">
+        <li><div><b>Kategoriyi aç</b><span>Mağazanın sitesinde ürünlerin listelendiği sayfaya gir. Örneğin Massimo Dutti, Erkek, Kazak.</span></div></li>
+        <li><div><b>Linki kopyala</b><span>Telefonda Paylaş, ardından Kopyala. Mağazanın uygulaması kategori linki vermiyorsa sayfayı tarayıcıda aç.</span></div></li>
+        <li><div><b>Yapıştır ve Sırala'ya bas</b><span>Liste genelde 1-2 dakikada hazırlanır. Sayfayı kapatsan da hazırlanmaya devam eder, aşağıdaki listeden açarsın.</span></div></li>
+        <li><div><b>Filtrele</b><span>Bedenini seç, sadece stokta olanlar kalsın. En düşük indirim oranını da belirleyebilirsin.</span></div></li>
+        <li><div><b>Takibe al</b><span>Beğendiğin ürünün altındaki Takibe al'a bas. Filtrede seçtiğin beden takibe de aktarılır.</span></div></li>
+      </ol>
+      <div class="d-sec"><span class="label">Başlamamış indirimler</span>
+        <p style="margin:0;color:var(--text-2)">Mağaza indirimi önceden açıkladıysa sıralama o fiyata göre yapılır ve ürünün altında başlangıç saati yazar. İndirim başlayınca Yenile'ye bas, yeni fiyatlar ve kalan bedenler gelsin.</p></div>
+      <div class="d-sec"><span class="label">Bilmen gerekenler</span>
+        <p style="margin:0;color:var(--text-2)">Her renk ayrı ürün olarak görünür, çünkü fiyat renge göre değişebiliyor. Zara listede beden bilgisi vermediği için orada beden filtresi yok.</p></div>
+    </div>`;
+  openId = 'yardim';
+  openSheet();
+  $('d-close').addEventListener('click', closeDrawer);
+  $('d-close').focus();
+});
 
 // ---------- Detay paneli ----------
 function chart(history, current) {
@@ -897,7 +1184,12 @@ async function start() {
   renderNotice();
   // Başka bir uygulamadan "Paylaş" ile gelindiyse linki forma koy
   const shared = new URLSearchParams(location.search).get('link');
-  if (shared) {
+  if (location.hash === '#kategori') showView('kategori');
+  if (shared && isCategoryLink(shared)) {
+    history.replaceState(null, '', '/');
+    showView('kategori');
+    requestCategory(shared);
+  } else if (shared) {
     $('url').value = shared;
     history.replaceState(null, '', '/');
     loadPreview();
@@ -908,6 +1200,7 @@ async function start() {
 
 renderSizePicker();
 api('/api/status').then(start).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('v-kategori').classList.contains('hidden') && hasProfile()) refreshCategories(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').classList.contains('hidden') && !openId) refresh(); });
 </script>
 </body>

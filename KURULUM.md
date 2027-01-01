@@ -27,6 +27,8 @@ Tamamen ücretsiz servislerle çalışır, bilgisayarının açık olması gerek
 - **Paylaş menüsü (Android):** Zara/Trendyol uygulamasında Paylaş → Ürün Takip deyince link ekleme formuna gelir.
 - **Ben de takip et:** "Herkes" sekmesinde arkadaşının ürününü tek dokunuşla kendi listene eklersin.
 - **Beden seçimi:** Bilinen üründe link yapıştırınca bedenler düğme olarak çıkar; kartlardaki bedenlere dokunarak değiştirilir.
+- **Kategori sırala:** Zara, Massimo Dutti, Pull&Bear, Bershka, Stradivarius ve Oysho'da bir kategori linkindeki ürünleri ödenecek
+  gerçek fiyata göre sıralar (açıklanmış ama başlamamış indirim dahil); beden ve indirim oranı filtresi, tek dokunuşla takip.
 - **Düzenleme / durdurma:** Hedef, hızlı takip, mağaza stoğu ve durdurma panelden değiştirilir.
 - **E-postadan tek tık:** "Takibi bırak" ve hatırlatmadaki "Takibe devam et" linkleri giriş gerektirmez.
 - **Kendiliğinden temizlik:** 60 gün bildirim çıkmayan takip için hatırlatma, 7 gün cevap gelmezse takip durdurulur.
@@ -106,8 +108,7 @@ Arkadaşlarına panel adresini ve şifreyi göndermen yeterli.
 ```bash
 npm ci
 npm test                                   # bildirim kuralları testleri
-node checker/dene.mjs "<ürün linki>"       # tek bir linki okumayı dene (Chrome açılır)
-node checker/dene.mjs --magaza "<Zara linki>"  # mağaza stoğuyla birlikte
+# Site okuyucularını denemek için: linkleri .github/deneme.txt dosyasına yaz, "deneme" dalına gönder; sonuç Actions > Deneme sayfasında
 ```
 
 Paneli yerelde çalıştırmak için Node 22+ ve wrangler gerekir (`worker/.dev.vars` içine `PANEL_PASSWORD` ve `API_TOKEN` yaz,

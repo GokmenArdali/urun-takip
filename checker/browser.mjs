@@ -5,12 +5,16 @@ import { chromium } from 'playwright';
 // Resim, video ve font indirmeye gerek yok: sayfalar daha hızlı açılır
 const BLOCKED_TYPES = new Set(['image', 'media', 'font']);
 const HEADLESS = process.env.HEADLESS === '1';
+// Siteler görünmez tarayıcıyı engellediği için gerçek pencere açılıyor. Kişisel bilgisayarda bu rahatsız ettiği için
+// kapalı: denemeler GitHub'da yapılır ("Deneme" iş akışı, KURULUM.md). Bilerek açmak için CHROME_AC=1.
+const ALLOWED = !!process.env.CI || HEADLESS || process.env.CHROME_AC === '1';
 
 export function createBrowser() {
   let browserPromise = null;
   const contexts = new Map();
 
   function launch() {
+    if (!ALLOWED) throw new Error('Bu bilgisayarda Chrome açılmıyor; GitHub\'daki "Deneme" iş akışını kullan (bilerek açmak için CHROME_AC=1)');
     browserPromise ??= chromium.launch({
       headless: HEADLESS,
       channel: process.env.CHROME_CHANNEL || 'chrome',
