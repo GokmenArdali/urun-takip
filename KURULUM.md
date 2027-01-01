@@ -28,7 +28,8 @@ Tamamen ücretsiz servislerle çalışır, bilgisayarının açık olması gerek
 - **Ben de takip et:** "Herkes" sekmesinde arkadaşının ürününü tek dokunuşla kendi listene eklersin.
 - **Beden seçimi:** Bilinen üründe link yapıştırınca bedenler düğme olarak çıkar; kartlardaki bedenlere dokunarak değiştirilir.
 - **Kategori sırala:** Zara, Massimo Dutti, Pull&Bear, Bershka, Stradivarius ve Oysho'da bir kategori linkindeki ürünleri ödenecek
-  gerçek fiyata göre sıralar (açıklanmış ama başlamamış indirim dahil); beden ve indirim oranı filtresi, tek dokunuşla takip.
+  gerçek fiyata göre sıralar (açıklanmış ama başlamamış indirim dahil); fiyat, beden, renk ve indirim oranı filtresi,
+  tek dokunuşla takip. Mağaza ve kategori panelden seçilir ya da link yapıştırılır; kategori listeleri günde bir yenilenir.
 - **Düzenleme / durdurma:** Hedef, hızlı takip, mağaza stoğu ve durdurma panelden değiştirilir.
 - **E-postadan tek tık:** "Takibi bırak" ve hatırlatmadaki "Takibe devam et" linkleri giriş gerektirmez.
 - **Kendiliğinden temizlik:** 60 gün bildirim çıkmayan takip için hatırlatma, 7 gün cevap gelmezse takip durdurulur.

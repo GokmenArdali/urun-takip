@@ -11,7 +11,7 @@ export const CATALOG_SITES = {
 };
 
 // Mağazaların iç kullanım başlıkları ve ürün olmayan sayfalar
-const SKIP_NAMES = /^(divider|landing$|special categories$|universos$|colecciones$|massimo dutti world$|hediye kart)/i;
+const SKIP_NAMES = /^(divider|seo-|.*-seo$|landing$|special categories$|universos$|colecciones$|massimo dutti world$|hediye kart)/i;
 const VIEW_ALL = /^(tümünü|tümü|hepsi|view all)/i;
 // Inditex: 6 ve 41 yalnızca başlık (ürün listesi boş), 2 bilgi sayfası, 38/39/59/60 ayraç
 const HEADING_TYPES = new Set(['6', '41']);

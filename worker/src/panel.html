@@ -194,7 +194,7 @@
   .past .bad { color: var(--sale) !important; }
   .filters { display: grid; grid-template-columns: 1.1fr 1fr 1.4fr; gap: 28px 44px; padding: 26px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 34px; }
   .filters .wide { grid-column: 1 / -1; }
-  @media (max-width: 860px) { .filters { grid-template-columns: 1fr; gap: 24px; } }
+  @media (max-width: 860px) { .filters { grid-template-columns: 1fr 1fr; gap: 24px 20px; } .filters .half-wide { grid-column: 1 / -1; } }
   select.input { font-family: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; }
   select.input option { background: var(--panel); color: var(--text); }
   .item .now { font-size: 12px; color: var(--muted); margin-top: 3px; }
@@ -219,7 +219,7 @@
   .range .input { min-width: 0; }
   .filters .foot { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
   .filters .two { grid-column: span 2; }
-  @media (max-width: 860px) { .filters .two { grid-column: auto; } }
+  @media (max-width: 860px) { .filters .two { grid-column: 1 / -1; } }
   .more { text-align: center; padding-top: 44px; }
   .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
   .steps li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
@@ -1046,8 +1046,8 @@ function renderCategory() {
     <div class="filters">
       <div><label class="label" for="cat-sort">Sıralama</label><select class="input" id="cat-sort">${opt('asc', 'Ucuzdan pahalıya', catFilter.sort)}${opt('desc', 'Pahalıdan ucuza', catFilter.sort)}${opt('off', 'En yüksek indirim', catFilter.sort)}</select></div>
       <div><label class="label" for="cat-off">İndirim</label><select class="input" id="cat-off">${opt(0, 'Hepsi', catFilter.off)}${opt(1, 'Sadece indirimdekiler', catFilter.off)}${[20, 30, 40, 50, 60].map((n) => opt(n, `%${n} ve üzeri`, catFilter.off)).join('')}</select></div>
-      <div><label class="label" for="cat-color">Renk</label><select class="input" id="cat-color">${opt('', 'Hepsi', catFilter.color)}${colors.map((c) => opt(c, `${c} (${counts.get(c)})`, catFilter.color)).join('')}</select></div>
-      <div><span class="label" id="price-label">Fiyat (TL)</span><div class="range" role="group" aria-labelledby="price-label"><input class="input" id="cat-min" inputmode="numeric" aria-label="En az" placeholder="En az ${Math.floor(Math.min(...pays))}" value="${catFilter.min ?? ''}"><span aria-hidden="true">–</span><input class="input" id="cat-max" inputmode="numeric" aria-label="En çok" placeholder="En çok ${Math.ceil(Math.max(...pays))}" value="${catFilter.max ?? ''}"></div></div>
+      <div class="half-wide"><label class="label" for="cat-color">Renk</label><select class="input" id="cat-color">${opt('', 'Hepsi', catFilter.color)}${colors.map((c) => opt(c, `${c} (${counts.get(c)})`, catFilter.color)).join('')}</select></div>
+      <div class="half-wide"><span class="label" id="price-label">Fiyat (TL)</span><div class="range" role="group" aria-labelledby="price-label"><input class="input" id="cat-min" inputmode="numeric" aria-label="En az" placeholder="En az ${Math.floor(Math.min(...pays))}" value="${catFilter.min ?? ''}"><span aria-hidden="true">–</span><input class="input" id="cat-max" inputmode="numeric" aria-label="En çok" placeholder="En çok ${Math.ceil(Math.max(...pays))}" value="${catFilter.max ?? ''}"></div></div>
       <div class="two"><label class="label" for="cat-text">Ara</label><input class="input" id="cat-text" value="${esc(catFilter.text)}" placeholder="Örneğin siyah kazak"></div>
       ${sizes.length ? `<div class="wide"><span class="label" style="display:block;margin-bottom:12px">Stokta olan beden</span><div class="sizes-pick" id="cat-sizes">${sizes.map(([k, s]) => `<button type="button" class="size ${catFilter.sizes.has(k) ? 'on' : ''}" data-size="${esc(k)}" aria-pressed="${catFilter.sizes.has(k)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
       <div class="wide foot"><label class="check"><input type="checkbox" id="cat-out" ${catFilter.hideOut ? 'checked' : ''}><div><b>Tükenenleri gizle</b></div></label><button type="button" class="text-btn" id="cat-clear">Filtreleri temizle</button></div>
