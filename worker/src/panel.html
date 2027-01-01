@@ -195,12 +195,12 @@
   .filters { display: grid; grid-template-columns: 1.1fr 1fr 1.4fr; gap: 28px 44px; padding: 26px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 34px; }
   .filters .wide { grid-column: 1 / -1; }
   @media (max-width: 860px) { .filters { grid-template-columns: 1fr; gap: 24px; } }
-  select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
+  select.input { font-family: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; }
   select.input option { background: var(--panel); color: var(--text); }
   .item .now { font-size: 12px; color: var(--muted); margin-top: 3px; }
   .item .text-btn { margin-top: 12px; align-self: flex-start; }
   .item a.media { display: block; }
-  #cat-result { scroll-margin-top: 70px; }
+  #cat-result { scroll-margin-top: 100px; }
   .shops { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
   .picker { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; }
@@ -974,12 +974,12 @@ const COLORS = [
   ['Siyah', /siyah|black|ebony/],
   ['Beyaz ve krem', /beyaz|ekru|krem|kemik|fildişi|vanilya|natürel|tereyağı|white|ecru/],
   ['Gri', /gri|antrasit|kömür|gümüş|kurşun|asfalt|beton|grey|silver/],
-  ['Bej ve kahve', /bej|kahve|vizon|taba|deve ?tüyü|kum|karamel|çikolata|kestane|toffee|tütün|köstebek|hasır|taş|brown|camel/],
+  ['Bej ve kahve', /bej|kahve|vizon|taba|deve ?tüyü|kum|karamel|çikolata|kestane|toffee|tütün|köstebek|hasır|taş|toprak|moka|maun|bronz|brown|camel/],
   ['Mavi ve lacivert', /mavi|lacivert|indigo|kobalt|turkuaz|petrol|navy|blue|açık mav/],
-  ['Yeşil ve haki', /yeşil|haki|zeytin|nane|fıstık|green|khaki/],
-  ['Kırmızı ve bordo', /kırmızı|bordo|şarap|burgonya|vişne|kiremit|lâl|nar çiçeği|burg[au]ndy/],
+  ['Yeşil ve haki', /yeşil|hak[iı]|zeytin|nane|fıstık|green|khaki/],
+  ['Kırmızı ve bordo', /kırmızı|bordo|şarap|burgonya|vişne|kiremit|kızıl|terr?acota|terrakota|lâl|nar çiçeği|burg[au]ndy/],
   ['Pembe ve mor', /pembe|fuşya|mor|lila|leylak|eflatun|menekşe|erik|patlıcan|macenta|somon|pink/],
-  ['Sarı ve turuncu', /sarı|turuncu|hardal|altın|dore|limon|mandalina|mercan|yellow|orange/],
+  ['Sarı ve turuncu', /sarı|turuncu|hardal|altın|dore|limon|mandalin|mercan|yellow|orange/],
 ];
 const colorsOf = (i) => {
   const name = lower(i.color ?? '').replace(/\u0307/g, '');

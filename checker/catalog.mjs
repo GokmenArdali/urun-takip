@@ -10,6 +10,8 @@ export const CATALOG_SITES = {
   Oysho: 'https://www.oysho.com/tr/',
 };
 
+// Mağazaların iç kullanım başlıkları ve ürün olmayan sayfalar
+const SKIP_NAMES = /^(divider|landing$|special categories$|universos$|colecciones$|massimo dutti world$|hediye kart)/i;
 const VIEW_ALL = /^(tümünü|tümü|hepsi|view all)/i;
 // Inditex: 6 ve 41 yalnızca başlık (ürün listesi boş), 2 bilgi sayfası, 38/39/59/60 ayraç
 const HEADING_TYPES = new Set(['6', '41']);
@@ -63,7 +65,8 @@ export function simplifyTree(list, { suffix = '' } = {}) {
     for (const node of nodes) {
       if (SKIP_TYPES.has(node.type)) continue;
       const name = cleanName(node.name);
-      if (!/\p{L}|\d/u.test(name) || /^divider/i.test(name)) continue;
+      if (!/\p{L}|\d/u.test(name)) continue;
+      if (SKIP_NAMES.test(name)) continue;
       let url = node.url && !HEADING_TYPES.has(node.type) ? node.url + suffix : null;
       let children = walk(node.children ?? []);
       // "Tümünü gör" satırı ayrı kategori değil, üst kategorinin kendisi
@@ -74,10 +77,12 @@ export function simplifyTree(list, { suffix = '' } = {}) {
       }
       if (url) children = children.filter((c) => c.u !== url || c.c);
       if (!url && !children.length) continue;
-      if (out.some((c) => c.n === name && c.u === (url ?? undefined))) continue;
+      // Zara'da iki "KIZ ÇOCUK" var; ikincisi küçük yaş grubu
+      const label = out.some((c) => c.n === name) && /bebek/.test(url ?? '') ? `${name} (küçük yaş)` : name;
+      if (out.some((c) => c.n === label && c.u === (url ?? undefined))) continue;
       // Sayfada aynı listeyi açan kardeşlerden ilki yeter
       if (url && !children.length && out.some((c) => c.u === url)) continue;
-      out.push({ n: name, ...(url ? { u: url } : {}), ...(children.length ? { c: children } : {}) });
+      out.push({ n: label, ...(url ? { u: url } : {}), ...(children.length ? { c: children } : {}) });
     }
     return out;
   };

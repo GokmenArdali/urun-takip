@@ -3,7 +3,7 @@
 import { explainFailure, poll, withPage } from './browser.mjs';
 import { INDITEX_BRANDS } from './sites/inditex.mjs';
 
-const MAX_PRODUCTS = 800;
+const MAX_PRODUCTS = 2400;
 // Veritabanı tek kayıtta 2 MB kabul ediyor; çok büyük kategorilerde en ucuz satırlar tutulur
 const MAX_ITEMS = 4000;
 const isZara = (host) => /(^|\.)zara\.com$/.test(host);
