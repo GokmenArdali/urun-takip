@@ -183,7 +183,7 @@ async function readHmInPage({ maxPages }) {
   const last = Math.min(pagination?.totalPages ?? 1, maxPages);
   let next = 2;
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: 2 }, async () => {
       while (next <= last) {
         const n = next++;
         const res = await fetch(`${location.pathname}?page=${n}`);

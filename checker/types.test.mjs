@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { normSize, wantedSizes } from './rules.mjs';
 import { productType } from './types.mjs';
 
 test('ürün türü adından bulunur', () => {
@@ -20,4 +21,13 @@ test('ürün türü adından bulunur', () => {
   for (const [title, type] of Object.entries(cases)) assert.equal(productType(title), type, title);
   assert.equal(productType('OVERSIZE FIT', 'SWEATER'), 'Kazak ve hırka');
   assert.equal(productType('BAŞKA BİR ŞEY'), 'Diğer');
+});
+
+test('listedeki harf beden, numaralı üründe karşılığını bulur', () => {
+  const sizes = (names) => names.map((name) => ({ name }));
+  assert.equal(normSize('EU 36 (US 29)'), '36');
+  assert.deepEqual(wantedSizes(['M', 'L'], sizes(['36', '38', '40'])), ['38', '40']);
+  assert.deepEqual(wantedSizes(['M'], sizes(['S', 'M', 'L'])), ['M']);
+  assert.deepEqual(wantedSizes(['38'], sizes(['EU 36 (US 29)', 'EU 38 (US 30)'])), ['38']);
+  assert.deepEqual(wantedSizes(['M'], sizes(['S', 'L'])), ['M']);
 });

@@ -18,7 +18,7 @@ async function describeCategory(url) {
   for (const i of d.items) (types[i.type] ??= []).push(i.title);
   // Listedeki link takipte de doğru ürünü açıyor mu?
   const sample = d.items.find((i) => i.sizes?.length) ?? d.items[0];
-  const check = await checkProduct(sample.url, { browser }).then(
+  const check = d.site === 'H&M' ? 'takip denenmedi' : await checkProduct(sample.url, { browser }).then(
     (p) => `takip: ${p.title} (${p.color}) ${p.price} TL, stokta ${p.sizes.filter((s) => s.available).map((s) => s.name)} | liste: ${sample.title} (${sample.color}) ${sample.price} TL, ${sample.sizes}`,
     (e) => `takip HATA: ${e.message.split('\n')[0]} ${sample.url}`,
   );

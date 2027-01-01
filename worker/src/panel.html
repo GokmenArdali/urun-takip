@@ -215,6 +215,7 @@
   .cats .path { grid-column: 1 / -1; }
   @media (max-width: 860px) { .cats { grid-template-columns: repeat(2, 1fr); gap: 0 20px; } }
   #cat-form { margin-top: 32px; }
+  #cat-types .size { display: inline-flex; align-items: center; }
   .size .n { opacity: .6; margin-left: 4px; font-size: 12px; }
   .range { display: flex; align-items: center; gap: 12px; }
   .range .input { min-width: 0; }
@@ -432,9 +433,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const tl = (n) => n == null ? '' : new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
 const upper = (s) => String(s ?? '').toLocaleUpperCase('tr-TR');
 const norm = (s) => {
-  const x = String(s ?? '').toLocaleUpperCase('tr-TR').replace(/\(.*?\)/g, ' ').replace(/,/g, '.').replace(/\s+/g, ' ').trim();
+  const x = String(s ?? '').toLocaleUpperCase('tr-TR').replace(/\(.*?\)/g, ' ').replace(/^\s*EU\s+(?=\d)/, '').replace(/,/g, '.').replace(/\s+/g, ' ').trim();
   return ({ XXL: '2XL', XXXL: '3XL', XXXXL: '4XL', 'TEK EBAT': 'STANDART', 'TEK BEDEN': 'STANDART', STD: 'STANDART' })[x] || x;
 };
+// Harf beden istenmiş ama ürün numaralıysa kadın beden karşılığı (kontrol programındaki wantedSizes ile aynı)
+const LETTER_TO_NUMBER = { XXS: '32', XS: '34', S: '36', M: '38', L: '40', XL: '42', '2XL': '44', '3XL': '46' };
+function wantedSizes(w) {
+  const wanted = w.sizes.map(norm);
+  const names = (w.product_sizes ?? []).map((s) => norm(s.name));
+  if (!names.length || wanted.some((x) => names.includes(x))) return wanted;
+  return wanted.map((x) => (names.includes(LETTER_TO_NUMBER[x]) ? LETTER_TO_NUMBER[x] : x));
+}
 function ago(ms) {
   if (!ms) return null;
   const m = Math.round((Date.now() - ms) / 60000);
@@ -734,7 +743,7 @@ $('tabs').addEventListener('click', (e) => {
 });
 
 function flagsOf(w) {
-  const wanted = w.sizes.map(norm);
+  const wanted = wantedSizes(w);
   const relevant = (w.product_sizes ?? []).filter((s) => !wanted.length || wanted.includes(norm(s.name)));
   const flags = [];
   if (w.paused) flags.push(['Durduruldu', '']);
@@ -746,10 +755,10 @@ function flagsOf(w) {
   return flags.map(([t, c]) => `<span class="flag ${c}">${t}</span>`).join('');
 }
 function sizeLine(w) {
-  const wanted = w.sizes.map(norm);
+  const wanted = wantedSizes(w);
   if (!w.product_sizes) return w.sizes.length ? w.sizes.map((s) => `<span class="want">${esc(s)}</span>`).join('') : '<span>Tüm bedenler</span>';
   const parts = w.product_sizes.map((s) => `<span class="${s.available ? '' : 'out'} ${wanted.includes(norm(s.name)) ? 'want' : ''}">${esc(s.name)}</span>`);
-  for (const m of w.sizes.filter((s) => !w.product_sizes.some((x) => norm(x.name) === norm(s)))) parts.push(`<span class="missing want">${esc(m)}?</span>`);
+  for (const m of w.sizes.filter((s, i) => !w.product_sizes.some((x) => norm(x.name) === wanted[i]))) parts.push(`<span class="missing want">${esc(m)}?</span>`);
   return parts.join('');
 }
 function priceHtml(w) {
@@ -1028,6 +1037,7 @@ function renderCatHead() {
   if (saleStarted()) parts.push('İndirim başladı, güncel fiyat ve bedenler için yenile');
   else if (upcoming) parts.push(cat.data.saleAt ? `${upcoming} üründe ${cat.data.saleAt} itibarıyla geçerli fiyat kullanıldı` : `${upcoming} üründe açıklanmış indirim fiyatı kullanıldı`);
   if (cat.data.items.every((i) => i.sizes == null)) parts.push('Bu site listede beden bilgisi vermiyor');
+  if (cat.data.site === 'H&M') parts.push('H&M ürün sayfalarını otomatik kontrole kapattığı için buradan takibe alınamıyor');
   if (cat.data.limited) parts.push(`Kategori çok büyük, ${cat.data.total} üründen ilk ${cat.data.limited} tanesi okundu; alt kategori seçersen hepsi gelir`);
   $('cat-info').textContent = parts.join(' · ');
   $('cat-refresh').disabled = !!c?.pending;
@@ -1113,7 +1123,7 @@ function renderCatGrid() {
         ${i.futurePrice && !started ? `<div class="now">${cat.data.saleAt ? `${esc(cat.data.saleAt)} itibarıyla` : 'Açıklanmış indirim'}, şu an ${tl(i.price)}</div>` : ''}
         ${i.sizes ? `<div class="sz">${i.sizes.length ? i.sizes.map((s) => `<span class="${catFilter.sizes.has(norm(s)) ? 'want' : ''}">${esc(s)}</span>`).join('') : '<span class="missing">Tükendi</span>'}</div>` : ''}
       </div>
-      <button type="button" class="text-btn" data-follow="${esc(i.url)}">Takibe al</button>
+      ${cat.data.site === 'H&M' ? '' : `<button type="button" class="text-btn" data-follow="${esc(i.url)}">Takibe al</button>`}
     </article>`;
   }).join('') : '<div class="empty"><span class="serif">Uygun ürün yok.</span><span>Filtrelerden birini gevşetmeyi dene.</span></div>';
 }
