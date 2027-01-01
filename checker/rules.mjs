@@ -17,10 +17,21 @@ export function normSize(size) {
   const s = String(size ?? '')
     .toLocaleUpperCase('tr-TR')
     .replace(/\(.*?\)/g, ' ')
+    .replace(/^\s*EU\s+(?=\d)/, '')
     .replace(/,/g, '.')
     .replace(/\s+/g, ' ')
     .trim();
   return ALIASES[s] ?? s;
+}
+
+// Zara listede "M" dediği jeanin sayfasında "38" yazıyor. İstenen harf bedenlerin hiçbiri üründe yoksa
+// ve ürün numaralıysa kadın beden karşılığı aranır. (Paneldeki wantedSizes ile aynı)
+const LETTER_TO_NUMBER = { XXS: '32', XS: '34', S: '36', M: '38', L: '40', XL: '42', '2XL': '44', '3XL': '46' };
+export function wantedSizes(raw, productSizes) {
+  const wanted = (raw ?? []).map(normSize).filter(Boolean);
+  const names = (productSizes ?? []).map((s) => normSize(s.name));
+  if (!names.length || wanted.some((w) => names.includes(w))) return wanted;
+  return wanted.map((w) => (names.includes(LETTER_TO_NUMBER[w]) ? LETTER_TO_NUMBER[w] : w));
 }
 
 // Hedef fiyat: TL olarak girildiyse o, yüzde girildiyse takibin başladığı fiyata göre hesaplanır
@@ -96,7 +107,7 @@ export function groupStores(keys) {
 
 export function evaluate(watch, product, { now = Date.now(), history = [] } = {}) {
   const wantedRaw = (watch.sizes ?? []).filter((w) => normSize(w));
-  const wanted = wantedRaw.map(normSize);
+  const wanted = wantedSizes(wantedRaw, product.sizes);
   const matched = wanted.length ? product.sizes.filter((s) => wanted.includes(normSize(s.name))) : product.sizes;
   const available = matched.filter((s) => s.available).map((s) => s.name);
   const prices = matched.map((s) => s.price).filter((p) => p > 0);
@@ -125,8 +136,8 @@ export function evaluate(watch, product, { now = Date.now(), history = [] } = {}
   const events = [];
 
   if (first) {
-    const wantedStatus = wantedRaw.map((raw) => {
-      const s = product.sizes.find((x) => normSize(x.name) === normSize(raw));
+    const wantedStatus = wantedRaw.map((raw, i) => {
+      const s = product.sizes.find((x) => normSize(x.name) === wanted[i]);
       return { name: s?.name ?? raw, available: s ? s.available : null };
     });
     events.push({

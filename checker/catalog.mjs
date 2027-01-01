@@ -20,7 +20,7 @@ const HEADING_TYPES = new Set(['6', '41']);
 const SKIP_TYPES = new Set(['2', '38', '39', '59', '60']);
 
 // Sayfa içinde çalışır; ağacı {name, type, url, children} hâline indirir
-async function readInditexTree() {
+async function readInditexTree({ byId }) {
   const { iStoreId: store } = window.inditex;
   const q = 'languageId=-43&appId=1';
   const get = async (url) => {
@@ -31,7 +31,12 @@ async function readInditexTree() {
   const catalog = window.inditex.iCatalogId ?? (await get(`/itxrest/2/catalog/store/${store}?${q}`)).catalogs?.[0]?.id;
   const tree = await get(`/itxrest/2/catalog/store/${store}/${catalog}/category?${q}&typeCatalog=1`);
   const slim = (list) =>
-    (list ?? []).map((c) => ({ name: c.name, type: String(c.type), url: c.categoryUrl || null, children: slim(c.subcategories) }));
+    (list ?? []).map((c) => {
+      const children = slim(c.subcategories);
+      // Lefties adres vermiyor; numarayla kurulan adresi site kendi doğru adresine yönlendiriyor
+      const url = c.categoryUrl || (byId && !children.length ? `kategori-c${c.id}.html` : null);
+      return { name: c.name, type: String(c.type), url, children };
+    });
   return slim(tree.categories);
 }
 
@@ -114,7 +119,7 @@ export async function readCatalog(site, { browser }) {
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 45000 });
     const ready = await poll(() => page.evaluate((k) => (k === 'zara' ? !!window.zara : k === 'hm' ? !!document.getElementById('__NEXT_DATA__') : !!window.inditex?.iStoreId), kind));
     if (!ready) throw new Error(await explainFailure(page, 'Kategori listesi okunamadı'));
-    const raw = await page.evaluate({ zara: readZaraTree, hm: readHmTree, inditex: readInditexTree }[kind]);
+    const raw = await page.evaluate({ zara: readZaraTree, hm: readHmTree, inditex: readInditexTree }[kind], { byId: site === 'Lefties' });
     const tree = simplifyTree(raw, { suffix: site === 'Bershka' ? '.html' : '' });
     if (countLinks(tree) < 10) throw new Error('Kategori listesi beklenenden kısa geldi');
     return { site, base: kind === 'hm' ? 'https://www2.hm.com/tr_tr/' : base, tree };

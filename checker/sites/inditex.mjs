@@ -72,7 +72,7 @@ export default {
 
   async check(url, { browser }) {
     const { searchParams: params, pathname } = new URL(url);
-    const wantedId = params.get('pelement') ?? params.get('productId') ?? pathname.match(/-c0p(\d+)/)?.[1] ?? null;
+    const wantedId = params.get('pelement') ?? params.get('productId') ?? pathname.match(/-c\d+p(\d+)/)?.[1] ?? null;
     const wantedRef = pathname.match(/-l(\d{8})/)?.[1] ?? null;
     const wantedColor = params.get('cS') ?? params.get('colorId') ?? params.get('color');
     const details = new Map();

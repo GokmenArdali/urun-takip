@@ -216,7 +216,7 @@ export function productLink(host, item) {
   const origin = `https://${host}`;
   if (isHm(host)) return `${origin}${item.slug}`;
   if (isZara(host)) return `${origin}/tr/tr/${item.slug}.html?v1=${item.id}`;
-  if (/(^|\.)bershka\.com$/.test(host)) {
+  if (/(^|\.)(bershka|lefties)\.com$/.test(host)) {
     return `${origin}/tr/${item.slug.replace(/-l\d+$/, '')}-c0p${item.id}.html?colorId=${item.colorId}`;
   }
   const colorParam = /(^|\.)pullandbear\.com$/.test(host) ? 'cS' : 'colorId';

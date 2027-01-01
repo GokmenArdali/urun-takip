@@ -7,25 +7,25 @@ const TYPES = [
   ['Mont ve kaban', 'mont|kaban|parka|palto|trençkot|yağmurluk|anorak|rüzgarlık|puffer'],
   ['Ceket ve blazer', 'ceket|blazer|bomber'],
   ['Yelek', 'yelek|yeleğ'],
-  ['Kazak ve hırka', 'kazak|kazağ|hırka|süveter|kardigan|triko|pelerin|panço'],
+  ['Kazak ve hırka', 'kazak|kazağ|hırka|süveter|kardigan|jumper|cardigan|triko|pelerin|panço'],
   ['Sweatshirt', 'sweatshirt|sweat|hoodie'],
   ['Tişört', 't-shirt|tshirt|tişört|tişörd|polo'],
   ['Gömlek ve bluz', 'gömlek|gömleğ|bluz|tunik'],
   ['Üst ve body', 'üst|top(?!uk)|body|bodysuit|büstiyer|korse|atlet(?!ik)|kamisol'],
-  ['Elbise ve tulum', 'elbise|tulum|kaftan'],
+  ['Elbise ve tulum', 'elbise|tulum|kaftan|salopet|dress|jumpsuit'],
   ['Takım', 'takım'],
   ['Jean', 'jean|kot(?!on)'],
-  ['Pantolon', 'pantolon|chino|palazzo'],
+  ['Pantolon', 'pantolon|chino|palazzo|trousers'],
   ['Tayt ve eşofman', 'tayt|legging|eşofman|jogger'],
-  ['Şort ve bermuda', 'şort|bermuda'],
-  ['Etek', 'etek|eteğ'],
-  ['Ayakkabı', 'ayakkabı|bot|çizme|sandalet|terlik|terliğ|loafer|babet|topuklu|sneaker|mokasen|espadril|stiletto|mule'],
+  ['Şort ve bermuda', 'şort|bermuda|jort|shorts'],
+  ['Etek', 'etek|eteğ|skirt'],
+  ['Ayakkabı', 'ayakkabı|bot|çizme|sandalet|terlik|terliğ|loafer|babet|topuklu|sneaker|mokasen|makosen|sabo|espadril|stiletto|mule'],
   ['Çanta ve cüzdan', 'çanta|cüzdan|clutch|shopper|kartlık|kartlığ'],
   [
     'Aksesuar',
-    'kemer|şapka|bere|kep|atkı|şal|fular|eldiven|çorap|çorab|gözlük|gözlüğ|kravat|papyon|kolye|küpe|yüzük|yüzüğ|bileklik|bilekliğ|bilezik|toka|bandı|anahtarlık|anahtarlığ|şemsiye|boyunluk|bandana|broş|halhal|kılıf|eşarp|eşarb',
+    'taç|tacı|balaklava|balaclava|başlık|başlığ|maske|lastiğ|charm|kemer|şapka|bere|kep|atkı|şal|fular|eldiven|çorap|çorab|gözlük|gözlüğ|kravat|papyon|kolye|küpe|yüzük|yüzüğ|bileklik|bilekliğ|bilezik|toka|bandı|anahtarlık|anahtarlığ|şemsiye|boyunluk|bandana|broş|halhal|kılıf|eşarp|eşarb',
   ],
-  ['İç giyim ve pijama', 'pijama|sütyen|külot|boxer|gecelik|geceliğ|sabahlık|sabahlığ|bralet|çamaşır'],
+  ['İç giyim ve pijama', 'pijama|sütyen|külot|culotte|tanga|boxer|gecelik|geceliğ|sabahlık|sabahlığ|bralet|çamaşır'],
   ['Mayo ve bikini', 'mayo|bikini|pareo'],
   ['Parfüm ve kozmetik', 'parfüm|edp|edt|ruj|oje|kolonya|losyon|eau'],
 ].map(([name, words]) => [name, new RegExp(`(?<!\\p{L})(?:${fold(words)})(?!l[iuü])\\p{L}{0,4}(?!\\p{L})`, 'gu')]);
@@ -66,5 +66,5 @@ export function productType(title, family = '') {
   }
   // "denim pantolon", "kot pantolon"
   if (best?.type === 'Pantolon' && /denim|jean|(?<!\p{L})kot(?!\p{L})/u.test(name)) return 'Jean';
-  return best?.type ?? ZARA_FAMILIES.find(([re]) => re.test(family))?.[1] ?? 'Diğer';
+  return best?.type ?? ZARA_FAMILIES.find(([re]) => re.test(family))?.[1] ?? (/\bset\b/.test(name) ? 'Takım' : 'Diğer');
 }
