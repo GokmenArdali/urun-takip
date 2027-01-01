@@ -422,11 +422,12 @@ const MAX_CATEGORIES = 40;
 const CATEGORY_KEEP_MS = 30 * DAY;
 // Liste bu kadar yeniyse tekrar okutmaya gerek yok
 const CATEGORY_FRESH_MS = 3 * 60_000;
-const CATEGORY_SITES = new Set(['Zara', 'Pull&Bear', 'Bershka', 'Stradivarius', 'Massimo Dutti', 'Oysho']);
+const CATEGORY_SITES = new Set(['Zara', 'Pull&Bear', 'Bershka', 'Stradivarius', 'Massimo Dutti', 'Oysho', 'H&M', 'Lefties']);
 
 // Ürün linkleri (…-l07720504, …-c0p123.html, …-p01437331.html) kategori sayılmaz
 export function isCategoryUrl(url) {
   const path = new URL(url).pathname.replace(/\/$/, '');
+  if (siteName(url) === 'H&M') return /^\/tr_tr\/(?!productpage)[^/]+\/.+\.html$/.test(path);
   return siteName(url) === 'Zara' ? /-l\d+\.html$/.test(path) : /-[nc]\d+(\.html)?$/.test(path);
 }
 

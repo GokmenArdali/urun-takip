@@ -2,14 +2,18 @@
 // stoktaki bedenlerle listeler. Sıralama panelde yapılır. Her renk ayrı satırdır, çünkü fiyat renge göre değişebiliyor.
 import { explainFailure, poll, withPage } from './browser.mjs';
 import { INDITEX_BRANDS } from './sites/inditex.mjs';
+import { productType } from './types.mjs';
 
 const MAX_PRODUCTS = 2400;
 // Veritabanı tek kayıtta 2 MB kabul ediyor; çok büyük kategorilerde en ucuz satırlar tutulur
 const MAX_ITEMS = 4000;
+// H&M sayfa başına 36 ürün veriyor
+const HM_MAX_PAGES = 40;
 const isZara = (host) => /(^|\.)zara\.com$/.test(host);
+const isHm = (host) => /(^|\.)hm\.com$/.test(host);
 
 export const brandOf = (host) =>
-  isZara(host) ? 'Zara' : Object.entries(INDITEX_BRANDS).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1];
+  isZara(host) ? 'Zara' : isHm(host) ? 'H&M' : Object.entries(INDITEX_BRANDS).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1];
 
 // Sayfa içinde çalışır. Kategori ağacından linkin numarasını bulur, ürünleri parça parça çeker, sade satırlara çevirir.
 async function readInditexInPage({ path, maxProducts }) {
@@ -122,6 +126,18 @@ async function readZaraInPage({ zaraId, maxItems }) {
   const res = await fetch(`/tr/tr/category/${id}/products?ajax=true`, { headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`Kategori servisi HTTP ${res.status}`);
   const data = await res.json();
+  // Bedenler ürünlerde değil, sayfanın filtre servisinde: beden → o bedeni olan ürünler
+  const sizesOf = new Map();
+  const filters = await fetch(`/tr/tr/category/${id}/filters?ajax=true`, { headers: { accept: 'application/json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  for (const size of filters?.filters?.find((f) => f.id === 'size')?.value ?? []) {
+    for (const entry of size.catentries ?? []) {
+      if (!sizesOf.has(entry)) sizesOf.set(entry, []);
+      sizesOf.get(entry).push(size.value);
+    }
+  }
+  let saleAt = null;
   const products = (data.productGroups ?? [])
     .flatMap((g) => g.elements ?? [])
     .flatMap((e) => e.commercialComponents ?? [])
@@ -131,29 +147,74 @@ async function readZaraInPage({ zaraId, maxItems }) {
     for (const color of p.detail?.colors ?? []) {
       const price = color.price ?? p.price;
       const old = color.oldPrice ?? p.oldPrice;
-      const id = color.productId ?? p.id;
-      if (items.has(id) || items.size >= maxItems * 2) continue;
-      items.set(id, {
-        id,
+      const future = color.futurePrice ?? p.futurePrice;
+      const productId = color.productId ?? p.id;
+      if (items.has(productId) || items.size >= maxItems * 2) continue;
+      // "01/01 - 20:00"
+      const starts = future?.description?.match(/(\d{2}\/\d{2})\D+(\d{2}:\d{2})/);
+      if (starts) saleAt ??= `${starts[1]} ${starts[2]}`;
+      items.set(productId, {
+        id: productId,
         title: p.name,
+        family: `${p.kind === 'Fragance' ? 'FRAGRANCE ' : ''}${p.familyName ?? ''}`,
         color: color.name,
         slug: `${p.seo.keyword}-p${p.seo.seoProductId}`,
         image: color.xmedia?.[0]?.url?.replace('{width}', '560') ?? null,
         price: price / 100,
         oldPrice: old > price ? old / 100 : null,
-        futurePrice: null,
-        // Zara listede beden vermiyor; sadece tamamen tükenenler ayırt edilebiliyor
-        sizes: null,
+        futurePrice: future?.price > 0 ? future.price / 100 : null,
+        // Filtrede olmayan ürünlerin (çanta, parfüm, bazı ayakkabılar) bedeni bilinmiyor
+        sizes: sizesOf.get(productId) ?? null,
         soldOut: /out_of_stock/.test(color.availability ?? p.availability ?? ''),
       });
     }
   }
-  return { name: document.title.replace(/\s*\|.*$/, ''), total: products.length, saleAt: null, items: [...items.values()] };
+  return { name: document.title.replace(/\s*\|.*$/, ''), total: products.length, saleAt, items: [...items.values()] };
+}
+
+// H&M: her liste sayfasının HTML'indeki Next.js verisinde fiyatlar ve stoktaki bedenler hazır
+async function readHmInPage({ maxPages }) {
+  const parse = (text) => JSON.parse(text).props?.pageProps?.plpProps;
+  const first = parse(document.getElementById('__NEXT_DATA__').textContent);
+  const listing = (plp) => plp?.productListingSectionProps?.productListingData;
+  if (!listing(first)) return { notFound: true };
+  const { totalHits, pagination } = listing(first);
+  const pages = [listing(first)];
+  const last = Math.min(pagination?.totalPages ?? 1, maxPages);
+  let next = 2;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next <= last) {
+        const n = next++;
+        const res = await fetch(`${location.pathname}?page=${n}`);
+        if (!res.ok) throw new Error(`Kategori sayfası HTTP ${res.status}`);
+        const html = await res.text();
+        pages[n - 1] = listing(parse(html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]));
+      }
+    }),
+  );
+  const items = pages.flatMap((page) => page?.hits ?? []).map((h) => {
+    const prices = (h.prices ?? []).map((p) => p.price).filter((p) => p > 0);
+    const white = h.prices?.find((p) => p.priceType === 'whitePrice')?.price ?? null;
+    return {
+      id: h.articleCode,
+      title: h.title,
+      color: h.productColor?.colorName ?? '',
+      slug: h.pdpUrl,
+      image: h.imageProductSrc ?? h.imageModelSrc ?? null,
+      price: Math.min(...prices),
+      oldPrice: white,
+      futurePrice: null,
+      sizes: h.sizes ? h.sizes.filter((s) => s.stock > 0).map((s) => s.name) : null,
+    };
+  });
+  return { name: first.heading || document.title.replace(/\s*[|-]\s*H&M.*$/i, ''), total: totalHits, limited: pagination?.totalPages > maxPages ? pages.length * 36 : null, saleAt: null, items };
 }
 
 // Takibe alınınca doğru rengi açan ürün linki
 export function productLink(host, item) {
   const origin = `https://${host}`;
+  if (isHm(host)) return `${origin}${item.slug}`;
   if (isZara(host)) return `${origin}/tr/tr/${item.slug}.html?v1=${item.id}`;
   if (/(^|\.)bershka\.com$/.test(host)) {
     return `${origin}/tr/${item.slug.replace(/-l\d+$/, '')}-c0p${item.id}.html?colorId=${item.colorId}`;
@@ -169,14 +230,18 @@ export async function readCategory(url, { browser }) {
 
   return withPage(browser, url, async (page) => {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const zara = isZara(hostname);
+    const kind = isZara(hostname) ? 'zara' : isHm(hostname) ? 'hm' : 'inditex';
     const ready = await poll(() =>
-      page.evaluate((z) => (z ? !!window.zara?.viewPayload?.category?.id : !!window.inditex?.iStoreId), zara),
+      page.evaluate(
+        (k) => (k === 'zara' ? !!window.zara?.viewPayload?.category?.id : k === 'hm' ? !!document.getElementById('__NEXT_DATA__') : !!window.inditex?.iStoreId),
+        kind,
+      ),
     );
     if (!ready) throw new Error(await explainFailure(page, 'Kategori sayfası okunamadı'));
 
-    const args = { path: decodeURI(pathname).replace(/\/$/, ''), maxProducts: MAX_PRODUCTS, maxItems: MAX_ITEMS, zaraId: searchParams.get('v1') };
-    const data = await page.evaluate(zara ? readZaraInPage : readInditexInPage, args);
+    const args = { path: decodeURI(pathname).replace(/\/$/, ''), maxProducts: MAX_PRODUCTS, maxItems: MAX_ITEMS, maxPages: HM_MAX_PAGES, zaraId: searchParams.get('v1') };
+    const read = { zara: readZaraInPage, hm: readHmInPage, inditex: readInditexInPage }[kind];
+    const data = await page.evaluate(read, args);
     if (data.notFound) throw new Error('Kategori bulunamadı, sitedeki güncel linki yapıştır');
     if (!data.items.length) throw new Error('Bu kategoride ürün yok');
 
@@ -191,6 +256,7 @@ export async function readCategory(url, { browser }) {
         .filter((i) => i.slug && i.price > 0)
         .map((i) => ({
           title: i.title,
+          type: productType(i.title, i.family),
           color: i.color,
           image: i.image,
           url: productLink(hostname, i),

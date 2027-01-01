@@ -8,15 +8,26 @@ import { adapterFor, checkProduct } from './sites/index.mjs';
 
 const args = process.argv.slice(2);
 const storeStock = args.includes('--magaza');
-const isCategory = (url) => /-[nc]\d+(\.html)?$|zara\.com.*-l\d+\.html$/.test(new URL(url).origin + new URL(url).pathname);
+const isCategory = (url) => /-[nc]\d+(\.html)?$|zara\.com.*-l\d+\.html$|hm\.com\/tr_tr\/(?!productpage)/.test(new URL(url).origin + new URL(url).pathname);
 const browser = createBrowser();
 
 async function describeCategory(url) {
   const d = await readCategory(url, { browser });
   const top = d.items.slice(0, 3).map((i) => `${i.price}>${i.futurePrice ?? i.price} ${i.title} (${i.color}) ${i.image?.split('/').pop().split('?')[0]}`);
+  const types = {};
+  for (const i of d.items) (types[i.type] ??= []).push(i.title);
+  // Listedeki link takipte de doğru ürünü açıyor mu?
+  const sample = d.items.find((i) => i.sizes?.length) ?? d.items[0];
+  const check = await checkProduct(sample.url, { browser }).then(
+    (p) => `takip: ${p.title} (${p.color}) ${p.price} TL, stokta ${p.sizes.filter((s) => s.available).map((s) => s.name)} | liste: ${sample.title} (${sample.color}) ${sample.price} TL, ${sample.sizes}`,
+    (e) => `takip HATA: ${e.message.split('\n')[0]} ${sample.url}`,
+  );
   const count = (key) => d.items.filter((i) => i[key]).length;
   return [
-    `[${d.site}] ${d.title}: ${d.total} ürün, ${d.items.length} satır, açıklanmış indirim ${count('futurePrice')}, eski fiyat ${count('oldPrice')}, resim ${count('image')}, başlangıç ${d.saleAt ?? '-'}`,
+    `[${d.site}] ${d.title}: ${d.total} ürün, ${d.items.length} satır, açıklanmış indirim ${count('futurePrice')}, eski fiyat ${count('oldPrice')}, resim ${count('image')}, bedenli ${count('sizes')}, başlangıç ${d.saleAt ?? '-'}`,
+    `türler: ${Object.entries(types).map(([t, l]) => `${t} ${l.length}`).join(', ')}`,
+    `diğer örnekleri: ${[...new Set(types['Diğer'] ?? [])].slice(0, 25).join(' ; ')}`,
+    check,
     ...top,
   ];
 }

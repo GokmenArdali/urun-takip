@@ -6,6 +6,8 @@ export const CATALOG_SITES = {
   'Massimo Dutti': 'https://www.massimodutti.com/tr/',
   'Pull&Bear': 'https://www.pullandbear.com/tr/',
   Bershka: 'https://www.bershka.com/tr/',
+  'H&M': 'https://www2.hm.com/tr_tr/kadin.html',
+  Lefties: 'https://www.lefties.com/tr/',
   Stradivarius: 'https://www.stradivarius.com/tr/',
   Oysho: 'https://www.oysho.com/tr/',
 };
@@ -46,6 +48,20 @@ async function readZaraTree() {
         children: slim(c.subcategories),
       }));
   return slim((await res.json()).categories);
+}
+
+// Menü, her H&M sayfasının Next.js verisinde. Üst başlıklar vitrin sayfası olabildiği için adresleri alınmaz
+function readHmTree() {
+  const data = JSON.parse(document.getElementById('__NEXT_DATA__').textContent);
+  const slim = (list) =>
+    (list ?? [])
+      .filter((c) => !c.inActive && !c.skipMenu && !c.hideWebNav)
+      .map((c) => {
+        const children = slim(c.children);
+        const list = !children.length && /^\/tr_tr\/[^/]+\/.+\.html$/.test(c.href ?? '');
+        return { name: c.nodeName, url: list ? c.href.slice('/tr_tr/'.length) : null, children };
+      });
+  return slim(data.props.pageProps.headerData.menuItems);
 }
 
 export function cleanName(raw) {
@@ -93,14 +109,14 @@ export const countLinks = (tree) => tree.reduce((n, c) => n + (c.u ? 1 : 0) + co
 
 export async function readCatalog(site, { browser }) {
   const base = CATALOG_SITES[site];
-  const zara = site === 'Zara';
+  const kind = site === 'Zara' ? 'zara' : site === 'H&M' ? 'hm' : 'inditex';
   return withPage(browser, base, async (page) => {
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const ready = await poll(() => page.evaluate((z) => (z ? !!window.zara : !!window.inditex?.iStoreId), zara));
+    const ready = await poll(() => page.evaluate((k) => (k === 'zara' ? !!window.zara : k === 'hm' ? !!document.getElementById('__NEXT_DATA__') : !!window.inditex?.iStoreId), kind));
     if (!ready) throw new Error(await explainFailure(page, 'Kategori listesi okunamadı'));
-    const raw = await page.evaluate(zara ? readZaraTree : readInditexTree);
+    const raw = await page.evaluate({ zara: readZaraTree, hm: readHmTree, inditex: readInditexTree }[kind]);
     const tree = simplifyTree(raw, { suffix: site === 'Bershka' ? '.html' : '' });
     if (countLinks(tree) < 10) throw new Error('Kategori listesi beklenenden kısa geldi');
-    return { site, base, tree };
+    return { site, base: kind === 'hm' ? 'https://www2.hm.com/tr_tr/' : base, tree };
   });
 }

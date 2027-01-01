@@ -215,6 +215,7 @@
   .cats .path { grid-column: 1 / -1; }
   @media (max-width: 860px) { .cats { grid-template-columns: repeat(2, 1fr); gap: 0 20px; } }
   #cat-form { margin-top: 32px; }
+  .size .n { opacity: .6; margin-left: 4px; font-size: 12px; }
   .range { display: flex; align-items: center; gap: 12px; }
   .range .input { min-width: 0; }
   .filters .foot { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -787,14 +788,15 @@ let cat = null;          // açık liste: {id, data}
 let catShown = CAT_PAGE;
 let catTimer = null;
 const NO_FILTER = { off: 0, min: null, max: null, color: '', text: '', hideOut: true };
-const catFilter = { sort: 'asc', sizes: new Set(), ...NO_FILTER };
+const catFilter = { sort: 'asc', sizes: new Set(), types: new Set(), ...NO_FILTER };
 
 const isCategoryLink = (raw) => {
   try {
     const u = new URL(raw);
     const path = u.pathname.replace(/\/$/, '');
     if (/(^|\.)zara\.com$/.test(u.hostname)) return /-l\d+\.html$/.test(path);
-    return /(^|\.)(massimodutti|pullandbear|bershka|stradivarius|oysho)\.com$/.test(u.hostname) && /-[nc]\d+(\.html)?$/.test(path);
+    if (/(^|\.)hm\.com$/.test(u.hostname)) return /^\/tr_tr\/(?!productpage)[^/]+\/.+\.html$/.test(path);
+    return /(^|\.)(massimodutti|pullandbear|bershka|stradivarius|oysho|lefties)\.com$/.test(u.hostname) && /-[nc]\d+(\.html)?$/.test(path);
   } catch { return false; }
 };
 
@@ -809,7 +811,7 @@ function showView(name) {
 $('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); });
 
 // Mağaza ve kategori seçici. Ağaç: {n: ad, u: ürün listesi adresi, c: alt kategoriler}
-const SHOPS = ['Zara', 'Massimo Dutti', 'Pull&Bear', 'Bershka', 'Stradivarius', 'Oysho'];
+const SHOPS = ['Zara', 'Massimo Dutti', 'Pull&Bear', 'Bershka', 'H&M', 'Lefties', 'Stradivarius', 'Oysho'];
 const catalogs = {};
 let pick = null; // {site, path: [düğüm], text}
 const lower = (s) => s.toLocaleLowerCase('tr-TR');
@@ -967,6 +969,7 @@ const isOut = (i) => i.soldOut || (i.sizes && !i.sizes.length);
 function clearFilters() {
   Object.assign(catFilter, NO_FILTER);
   catFilter.sizes.clear();
+  catFilter.types.clear();
 }
 
 // Mağazaların yüzlerce renk adı birkaç ana renge toplanır; iki renkli ürün ikisinde de çıkar
@@ -999,6 +1002,7 @@ function categoryItems() {
   const words = f.text.toLocaleLowerCase('tr-TR').split(/\s+/).filter(Boolean);
   const list = cat.data.items.filter((i) =>
     !(f.hideOut && isOut(i)) &&
+    (!f.types.size || f.types.has(i.type)) &&
     offRate(i) >= f.off &&
     (f.min == null || payPrice(i) >= f.min) &&
     (f.max == null || payPrice(i) <= f.max) &&
@@ -1030,12 +1034,18 @@ function renderCatHead() {
 }
 function renderCategory() {
   const box = $('cat-result');
+  // Tür seçilince beden, renk ve fiyat aralığı yalnızca o türdekilere göre gösterilir
+  const types = new Map();
+  for (const i of cat.data.items) if (i.type && !(catFilter.hideOut && isOut(i))) types.set(i.type, (types.get(i.type) ?? 0) + 1);
+  const typeList = [...types].sort((a, b) => (a[0] === 'Diğer') - (b[0] === 'Diğer') || b[1] - a[1]);
+  const pool = catFilter.types.size ? cat.data.items.filter((i) => catFilter.types.has(i.type)) : cat.data.items;
   const names = new Map();
-  for (const i of cat.data.items) for (const s of i.sizes ?? []) names.set(norm(s), s);
+  for (const i of pool) for (const s of i.sizes ?? []) names.set(norm(s), s);
   const sizes = [...names].sort((a, b) => sizeRank(a[1]) - sizeRank(b[1]));
-  const pays = cat.data.items.map(payPrice);
+  for (const k of catFilter.sizes) if (!names.has(k)) catFilter.sizes.delete(k);
+  const pays = pool.map(payPrice);
   const counts = new Map();
-  for (const i of cat.data.items) for (const c of colorsOf(i)) counts.set(c, (counts.get(c) ?? 0) + 1);
+  for (const i of pool) for (const c of colorsOf(i)) counts.set(c, (counts.get(c) ?? 0) + 1);
   const colors = [...COLORS.map(([c]) => c), 'Diğer'].filter((c) => counts.has(c));
   const title = categories.find((c) => c.id === cat.id)?.title || cat.data.title || cat.data.site;
   const opt = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
@@ -1044,6 +1054,7 @@ function renderCategory() {
     <div class="list-head"><h2 class="serif">${esc(title.split(' · ').pop())}<span class="count" id="cat-count"></span></h2><button class="text-btn" id="cat-refresh" type="button">Yenile</button></div>
     <p class="hint" id="cat-info" style="margin:-12px 0 24px"></p>
     <div class="filters">
+      ${typeList.length > 1 ? `<div class="wide"><span class="label" id="types-label" style="display:block;margin-bottom:12px">Ne arıyorsun?</span><div class="sizes-pick" id="cat-types" role="group" aria-labelledby="types-label">${typeList.map(([t, n]) => `<button type="button" class="size ${catFilter.types.has(t) ? 'on' : ''}" data-type="${esc(t)}" aria-pressed="${catFilter.types.has(t)}">${esc(t)} <span class="n">${n}</span></button>`).join('')}</div></div>` : ''}
       <div><label class="label" for="cat-sort">Sıralama</label><select class="input" id="cat-sort">${opt('asc', 'Ucuzdan pahalıya', catFilter.sort)}${opt('desc', 'Pahalıdan ucuza', catFilter.sort)}${opt('off', 'En yüksek indirim', catFilter.sort)}</select></div>
       <div><label class="label" for="cat-off">İndirim</label><select class="input" id="cat-off">${opt(0, 'Hepsi', catFilter.off)}${opt(1, 'Sadece indirimdekiler', catFilter.off)}${[20, 30, 40, 50, 60].map((n) => opt(n, `%${n} ve üzeri`, catFilter.off)).join('')}</select></div>
       <div class="half-wide"><label class="label" for="cat-color">Renk</label><select class="input" id="cat-color">${opt('', 'Hepsi', catFilter.color)}${colors.map((c) => opt(c, `${c} (${counts.get(c)})`, catFilter.color)).join('')}</select></div>
@@ -1062,6 +1073,15 @@ function renderCategory() {
   $('cat-clear').addEventListener('click', () => { clearFilters(); catShown = CAT_PAGE; renderCategory(); $('cat-clear').focus({ preventScroll: true }); });
   $('cat-text').addEventListener('input', (e) => { catFilter.text = e.target.value; changed(); });
   $('cat-out').addEventListener('change', (e) => { catFilter.hideOut = e.target.checked; changed(); });
+  $('cat-types')?.addEventListener('click', (e) => {
+    const t = e.target.closest('button')?.dataset.type;
+    if (!t) return;
+    catFilter.types.has(t) ? catFilter.types.delete(t) : catFilter.types.add(t);
+    if (catFilter.color) catFilter.color = '';
+    catShown = CAT_PAGE;
+    renderCategory();
+    [...$('cat-types').children].find((b) => b.dataset.type === t)?.focus({ preventScroll: true });
+  });
   $('cat-sizes')?.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -1120,7 +1140,7 @@ $('cat-help').addEventListener('click', () => {
         <li><div><b>Mağazayı seç</b><span>Mağazanın kendi kategorileri burada açılır.</span></div></li>
         <li><div><b>Kategoriyi seç</b><span>Örneğin Kadın, İndirim, Jean. Aradığını yazarak da bulabilirsin. Ana kategorinin tamamı için "hepsini sırala" düğmesine bas.</span></div></li>
         <li><div><b>Listeyi bekle</b><span>Liste genelde 1-2 dakikada hazırlanır. Sayfayı kapatsan da hazırlanmaya devam eder, aşağıdaki listeden açarsın.</span></div></li>
-        <li><div><b>Filtrele</b><span>Fiyat aralığı, beden, renk ve indirim oranı seç. Beden seçince sadece o bedeni stokta olanlar kalır.</span></div></li>
+        <li><div><b>Filtrele</b><span>Önce ne aradığını seç, örneğin Kazak ve hırka. Sonra fiyat aralığı, beden, renk ve indirim oranıyla daralt. Beden seçince sadece o bedeni stokta olanlar kalır.</span></div></li>
         <li><div><b>Takibe al</b><span>Beğendiğin ürünün altındaki Takibe al'a bas. Filtrede seçtiğin beden takibe de aktarılır.</span></div></li>
       </ol>
       <div class="d-sec"><span class="label">Link ile</span>
@@ -1128,7 +1148,7 @@ $('cat-help').addEventListener('click', () => {
       <div class="d-sec"><span class="label">Başlamamış indirimler</span>
         <p style="margin:0;color:var(--text-2)">Mağaza indirimi önceden açıkladıysa sıralama o fiyata göre yapılır ve ürünün altında başlangıç saati yazar. İndirim başlayınca Yenile'ye bas, yeni fiyatlar ve kalan bedenler gelsin.</p></div>
       <div class="d-sec"><span class="label">Bilmen gerekenler</span>
-        <p style="margin:0;color:var(--text-2)">Her renk ayrı ürün olarak görünür, çünkü fiyat renge göre değişebiliyor. Zara listede beden bilgisi vermediği için orada beden filtresi yok. Kategori adları günde bir güncellenir.</p></div>
+        <p style="margin:0;color:var(--text-2)">Her renk ayrı ürün olarak görünür, çünkü fiyat renge göre değişebiliyor. Ürün türü addan bulunur, anlaşılamayanlar Diğer'de çıkar. Zara'da bazı ayakkabı ve çantaların bedeni listede yazmaz; beden seçince onlar gizlenir. Kategori adları günde bir güncellenir.</p></div>
     </div>`;
   openId = 'yardim';
   openSheet();
