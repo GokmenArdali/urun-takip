@@ -198,6 +198,8 @@ export async function readCategory(url, { browser }) {
           sizes: i.sizes,
           ...(i.soldOut ? { soldOut: true } : {}),
         }))
+        // Site aynı ürünü listede birkaç kez gönderebiliyor
+        .filter((i, n, all) => all.findIndex((x) => x.url === i.url) === n)
         .sort((a, b) => (a.futurePrice ?? a.price) - (b.futurePrice ?? b.price))
         .slice(0, MAX_ITEMS),
     };
